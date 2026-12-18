@@ -122,6 +122,58 @@ object PrivacyScripts {
 """
 
     /** Visible page text for the AI assistant, capped to keep requests small. */
+    /**
+     * YouTube: skips video ads instead of blocking them. Blocking the ad stream leaves the player
+     * waiting on a black screen, so the ad is muted, fast-forwarded to its end and the skip button
+     * pressed. Also hides feed/overlay ads and nudges a player that stalls with no picture.
+     * Runs on a timer because YouTube is a single-page app (Shorts never reload the page).
+     */
+    const val YOUTUBE_ADS = """
+(function(){
+  if (window.__qbYt) return; window.__qbYt = 1;
+  var SKIP = '.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button,.ytm-skip-ad-button,button[class*="skip-ad"],.ytp-ad-overlay-close-button';
+  var HIDE = 'ytm-promoted-sparkles-web-renderer,ytm-companion-ad-renderer,ad-slot-renderer,ytm-promoted-video-renderer,' +
+    'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,#player-ads,' +
+    '.ytp-ad-overlay-container,.ytp-ad-message-container,ytm-paid-content-overlay-renderer';
+  function addCss(){
+    if (document.getElementById('__qb_yt')) return;
+    var st = document.createElement('style'); st.id = '__qb_yt';
+    st.textContent = HIDE + '{display:none!important}';
+    (document.head || document.documentElement).appendChild(st);
+  }
+  var weMuted = false, stuckSince = 0;
+  function tick(){
+    if (document.hidden) return;
+    try {
+      addCss();
+      var v = document.querySelector('video');
+      if (document.querySelector('.ad-showing,.ad-interrupting')) {
+        document.querySelectorAll(SKIP).forEach(function(b){ try { b.click(); } catch(e){} });
+        if (v) {
+          if (!v.muted) { v.muted = true; weMuted = true; }
+          try { v.playbackRate = 16; } catch(e){}
+          if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) v.currentTime = v.duration - 0.1;
+        }
+        stuckSince = 0;
+        return;
+      }
+      if (!v) return;
+      if (v.playbackRate > 2) v.playbackRate = 1;
+      if (weMuted) { v.muted = false; weMuted = false; }
+      if (!v.paused && !v.ended && v.readyState < 3) {
+        if (!stuckSince) stuckSince = Date.now();
+        else if (Date.now() - stuckSince > 6000) {
+          stuckSince = 0;
+          v.currentTime = v.currentTime;
+          var p = v.play && v.play(); if (p && p.catch) p.catch(function(){});
+        }
+      } else stuckSince = 0;
+    } catch(e){}
+  }
+  setInterval(tick, 300);
+})();
+"""
+
     const val PAGE_TEXT = "(function(){ return (document.title + '\\n\\n' + (document.body ? document.body.innerText : '')).substring(0, 15000); })();"
 
     fun jsString(s: String): String {

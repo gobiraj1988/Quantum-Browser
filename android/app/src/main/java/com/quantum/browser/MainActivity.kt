@@ -103,6 +103,7 @@ class MainActivity : Activity(), TabHost {
     override fun onPause() {
         super.onPause()
         current?.webView?.onPause()
+        current?.webView?.pauseTimers()   // stops JS timers and layout in every tab while in the background
         saveTabs()
         QuantumApp.stats.flush()
         CookieManager.getInstance().flush()
@@ -111,6 +112,7 @@ class MainActivity : Activity(), TabHost {
     override fun onResume() {
         super.onResume()
         tabs.forEach { it.configure() }   // pick up changes made in Settings
+        current?.webView?.resumeTimers()
         current?.webView?.onResume()
     }
 
@@ -184,10 +186,8 @@ class MainActivity : Activity(), TabHost {
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
-            visibility = View.GONE
+            visibility = View.INVISIBLE
         }
-        root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
-
         buildFindBar()
         root.addView(findBar)
 
@@ -196,6 +196,10 @@ class MainActivity : Activity(), TabHost {
         fullscreen = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
         stack.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stack.addView(fullscreen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // The progress bar floats over the page. When it sat in the layout, showing and hiding it
+        // resized the WebView by 3 dp on every load, and full-height pages like YouTube Shorts
+        // re-snapped and jumped while scrolling.
+        stack.addView(progress, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP))
         root.addView(stack, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // Bottom bar like Brave mobile: back · forward · new tab · tabs · menu
@@ -304,6 +308,7 @@ class MainActivity : Activity(), TabHost {
         content.addView(tab.webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         current = tab
         tab.webView.onResume()
+        tab.loadDeferred()
         refreshChrome()
     }
 
@@ -328,7 +333,7 @@ class MainActivity : Activity(), TabHost {
         if (saved.isEmpty()) { openInNewTab(null, false); return }
         saved.forEach { u ->
             val tab = BrowserTab(this, false, prefs, this)
-            tabs.add(tab); tab.load(u)
+            tabs.add(tab); tab.defer(u)
         }
         switchTo(tabs.last())
     }
@@ -409,7 +414,7 @@ class MainActivity : Activity(), TabHost {
     override fun onProgress(tab: BrowserTab, progress: Int) {
         if (tab !== current) return
         this.progress.progress = progress
-        this.progress.visibility = if (progress in 1..99) View.VISIBLE else View.GONE
+        this.progress.visibility = if (progress in 1..99) View.VISIBLE else View.INVISIBLE
     }
 
     override fun onShieldsCount(tab: BrowserTab) {

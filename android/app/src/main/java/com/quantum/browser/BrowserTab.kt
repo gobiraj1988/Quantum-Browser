@@ -79,6 +79,8 @@ class BrowserTab(
     val displayUrl get() = if (isNewTab) "" else url
 
     init {
+        if (Build.VERSION.SDK_INT >= 26)
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
         configure()
         webView.webViewClient = ShieldsClient()
         webView.webChromeClient = ChromeClient()
@@ -96,7 +98,8 @@ class BrowserTab(
         s.javaScriptEnabled = pageHost?.let { !(prefs.shieldsUp(it) && prefs.blockScripts(it)) } ?: true
         s.domStorageEnabled = true
         s.databaseEnabled = !isPrivate
-        s.mediaPlaybackRequiresUserGesture = true
+        // Shorts and the next video after an ad must start on their own; a swipe is not a "gesture".
+        s.mediaPlaybackRequiresUserGesture = false
         s.setSupportZoom(true); s.builtInZoomControls = true; s.displayZoomControls = false
         s.loadWithOverviewMode = true
         s.useWideViewPort = true
@@ -135,6 +138,13 @@ class BrowserTab(
         Uri.parse(target).host?.let { beforeNavigate(it) }
         webView.loadUrl(target, headers())
     }
+
+    /** A tab restored at launch keeps its address but loads only when first shown, so start-up stays fast. */
+    private var deferredUrl: String? = null
+
+    fun defer(u: String) { deferredUrl = u; url = u; title = Uri.parse(u).host ?: u }
+
+    fun loadDeferred() { deferredUrl?.let { deferredUrl = null; load(it) } }
 
     fun showNewTab() {
         url = NEWTAB_URL; title = if (isPrivate) "Private tab" else "New tab"; pageHost = null
@@ -181,6 +191,7 @@ class BrowserTab(
         if (h == null || !prefs.shieldsUp(h)) return
         if (prefs.cosmeticFiltering) view.evaluateJavascript(PrivacyScripts.COSMETIC, null)
         if (prefs.hideCookieBanners) view.evaluateJavascript(PrivacyScripts.COOKIE_BANNERS, null)
+        if (isYouTube(h)) view.evaluateJavascript(PrivacyScripts.YOUTUBE_ADS, null)
     }
 
     // ── Shields: network blocking, HTTPS upgrade, script injection ───────────────────────────
@@ -302,6 +313,8 @@ class BrowserTab(
 
         /** Hosts whose HTTPS upgrade failed this session. */
         val httpFallbackHosts: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+        fun isYouTube(h: String) = h == "youtube.com" || h.endsWith(".youtube.com")
 
         fun isLocal(h: String) = h == "localhost" || h.endsWith(".local") || h.matches(Regex("^[0-9.:]+$"))
     }
