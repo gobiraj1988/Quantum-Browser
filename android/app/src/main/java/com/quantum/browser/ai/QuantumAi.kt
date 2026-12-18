@@ -29,7 +29,7 @@ object QuantumAi {
     private fun request(apiKey: String, pageText: String, question: String): String {
         val body = JSONObject()
             .put("model", MODEL)
-            .put("max_tokens", 1024)
+            .put("max_tokens", 4096)
             .put("system", "You are Quantum AI, a private browsing assistant inside a web browser. " +
                 "Answer using the supplied web page. Be concise; use short bullet points for summaries.")
             .put("messages", JSONArray().put(JSONObject()

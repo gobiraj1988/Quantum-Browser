@@ -668,6 +668,8 @@ class MainActivity : Activity(), TabHost {
         m.add(0, 8, 0, if (tab.readerMode) "Exit reader mode" else "Reader mode").isEnabled = !tab.isNewTab
         m.add(0, 9, 0, "Quantum AI: summarize page").isEnabled = !tab.isNewTab
         m.add(0, 10, 0, "Quantum AI: ask about page").isEnabled = !tab.isNewTab
+        m.add(0, 17, 0, "Quantum AI: summary in Tamil").isEnabled = !tab.isNewTab
+        m.add(0, 18, 0, "Quantum AI: translate page to Tamil").isEnabled = !tab.isNewTab
         m.add(0, 11, 0, "Desktop site").apply { isCheckable = true; isChecked = tab.desktopMode }
         m.add(0, 12, 0, "Night mode for pages").apply { isCheckable = true; isChecked = prefs.nightMode }
         m.add(0, 13, 0, "Share").isEnabled = !tab.isNewTab
@@ -686,6 +688,9 @@ class MainActivity : Activity(), TabHost {
                 8 -> toggleReader(tab)
                 9 -> askAi(tab, "Summarize this page.")
                 10 -> promptAiQuestion(tab)
+                17 -> askAi(tab, "Summarize this page in Tamil (தமிழ்). Use short, simple bullet points.")
+                18 -> askAi(tab, "Translate the main content of this page into natural, simple Tamil (தமிழ்). " +
+                    "Keep names, numbers and links as they are. Skip menus, ads and footers.")
                 11 -> tab.setDesktop(!tab.desktopMode)
                 12 -> { prefs.nightMode = !prefs.nightMode; tabs.forEach { it.applyNightMode() } }
                 13 -> share(tab.title, tab.url)
