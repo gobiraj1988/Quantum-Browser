@@ -112,6 +112,7 @@ class MainActivity : Activity(), TabHost {
     override fun onResume() {
         super.onResume()
         tabs.forEach { it.configure() }   // pick up changes made in Settings
+        placeAddressBar()
         current?.webView?.resumeTimers()
         current?.webView?.onResume()
     }
@@ -222,7 +223,15 @@ class MainActivity : Activity(), TabHost {
         }
         root.addView(bottom)
 
+        placeAddressBar()
         applyInsets()
+    }
+
+    /** Puts the address bar above the bottom buttons (one-hand use) or at the top, as set in Settings. */
+    private fun placeAddressBar() {
+        root.removeView(topBar)
+        val index = if (prefs.addressBarBottom) root.childCount - 1 else 0
+        root.addView(topBar, index)
     }
 
     private fun buildFindBar() {

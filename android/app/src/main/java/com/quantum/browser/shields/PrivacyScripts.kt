@@ -115,7 +115,7 @@ object PrivacyScripts {
   document.documentElement.innerHTML = '<head><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title>' +
    '<style>body{max-width:720px;margin:0 auto;padding:20px 18px 80px;font:19px/1.7 Georgia,serif;background:#1b1b1f;color:#e7e7ea}' +
    'h1{font:700 28px/1.3 sans-serif}img{max-width:100%;height:auto;border-radius:8px}a{color:#ff7a50}pre{overflow:auto}' +
-   'blockquote{border-left:3px solid #fb542b;margin:0;padding-left:14px;color:#bbb}</style></head>' +
+   'blockquote{border-left:3px solid #7c5cff;margin:0;padding-left:14px;color:#bbb}</style></head>' +
    '<body><h1>' + title + '</h1>' + parts.join('') + '</body>';
   return 'ok';
 })();

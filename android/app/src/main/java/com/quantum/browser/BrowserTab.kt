@@ -3,7 +3,6 @@ package com.quantum.browser
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -114,7 +113,7 @@ class BrowserTab(
         s.userAgentString = if (desktopMode) DESKTOP_UA else mobileUa
         applyNightMode()
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, !prefs.blockThirdPartyCookies)
-        webView.setBackgroundColor(Color.parseColor("#17171b"))
+        webView.setBackgroundColor(com.quantum.browser.ui.Ui.BG)
     }
 
     @Suppress("DEPRECATION")

@@ -5,18 +5,24 @@ import android.text.Html
 import com.quantum.browser.data.Prefs
 import com.quantum.browser.shields.Shields
 
-/** Brave-style new tab page: privacy stats, search box and speed dial. */
+/**
+ * Quantum home screen: live clock and greeting, the QUANTUM logo, a search box, colourful
+ * shortcut tiles and a quiet privacy summary, on a night-sky background.
+ */
 object NewTabPage {
 
-    private val DEFAULT_DIALS = listOf(
-        "YouTube" to "https://m.youtube.com/",
-        "Wikipedia" to "https://en.m.wikipedia.org/",
-        "GitHub" to "https://github.com/",
-        "Reddit" to "https://www.reddit.com/",
-        "News" to "https://news.ycombinator.com/",
-        "Maps" to "https://www.openstreetmap.org/",
-        "X" to "https://x.com/",
-        "Amazon" to "https://www.amazon.com/",
+    /** Shortcut tile: label, address, glyph and tile background (CSS). */
+    private data class Tile(val label: String, val url: String, val glyph: String, val bg: String)
+
+    private val TILES = listOf(
+        Tile("YouTube", "https://m.youtube.com/", "▶", "linear-gradient(145deg,#ff4b4b,#c4161c)"),
+        Tile("Instagram", "https://www.instagram.com/", "IG", "linear-gradient(145deg,#f9a03f,#d62976 55%,#962fbf)"),
+        Tile("Facebook", "https://m.facebook.com/", "f", "linear-gradient(145deg,#3ea0ff,#1863e6)"),
+        Tile("Telegram", "https://web.telegram.org/", "✈", "linear-gradient(145deg,#5ad1ff,#229ed9)"),
+        Tile("X", "https://x.com/", "X", "linear-gradient(145deg,#2a2a2e,#050505)"),
+        Tile("Reddit", "https://www.reddit.com/", "r", "linear-gradient(145deg,#ff8a3d,#ff4500)"),
+        Tile("GitHub", "https://github.com/", "GH", "linear-gradient(145deg,#3b3f47,#1b1f24)"),
+        Tile("Wikipedia", "https://en.m.wikipedia.org/", "W", "linear-gradient(145deg,#6b7280,#374151)"),
     )
 
     private fun esc(s: String) = Html.escapeHtml(s)
@@ -35,45 +41,103 @@ object NewTabPage {
         else -> "${s}s"
     }
 
+    private fun tileHtml(t: Tile) =
+        "<a class='tile' href='${esc(t.url)}'><span class='ic' style='background:${t.bg}'>${esc(t.glyph)}</span>" +
+            "<span class='lb'>${esc(t.label)}</span></a>"
+
     fun html(ctx: Context, prefs: Prefs, private: Boolean): String {
         val stats = QuantumApp.stats
         val engine = prefs.searchEngine
-        val bm = QuantumApp.bookmarks.all().take(8).map { (it.title.ifBlank { it.url }) to it.url }
-        val dials = (bm + DEFAULT_DIALS).distinctBy { it.second }.take(8)
-        val accent = if (private) "#8b5cf6" else "#fb542b"
-        val dialHtml = dials.joinToString("") { (t, u) ->
-            val letter = esc(t.trim().take(1).uppercase())
-            "<a class='dial' href='${esc(u)}'><span class='ic'>$letter</span><span class='lb'>${esc(t.take(14))}</span></a>"
-        }
-        val header = if (private)
-            "<div class='priv'><b>Private tab</b><br>Pages you visit here aren't saved to history, cache or form data. Shields stay up. Note: on Android, cookies are shared with normal tabs.</div>"
-        else """
-            <div class='stats'>
-              <div><b>${stats.blocked}</b><span>Trackers &amp; ads blocked</span></div>
-              <div><b>${formatBytes(stats.bytesSaved)}</b><span>Bandwidth saved</span></div>
-              <div><b>${formatSeconds(stats.secondsSaved)}</b><span>Time saved</span></div>
-            </div>"""
+        val tiles = TILES.joinToString("") { tileHtml(it) }
+        val known = TILES.map { it.url }.toSet()
+        val bookmarks = QuantumApp.bookmarks.all().filter { it.url !in known }.take(4)
+        val bookmarkHtml = if (bookmarks.isEmpty()) "" else
+            "<div class='sec'>Bookmarks</div><div class='grid'>" + bookmarks.joinToString("") { b ->
+                val name = b.title.ifBlank { b.url }
+                tileHtml(Tile(name.take(14), b.url, name.trim().take(1).uppercase(), "linear-gradient(145deg,#3a2f7a,#211a4d)"))
+            } + "</div>"
+        val glow = if (private) "#c026d3" else "#7c5cff"
+        val note = if (private)
+            "<div class='priv'><b>Private tab</b> · pages you visit here aren't saved to history, cache or form data. Shields stay up. On Android, cookies are shared with normal tabs.</div>"
+        else
+            "<div class='chips'><span>🛡 ${stats.blocked} blocked</span><span>${formatBytes(stats.bytesSaved)} saved</span>" +
+                "<span>${formatSeconds(stats.secondsSaved)} faster</span></div>"
         return """<!doctype html><html><head><meta charset='utf-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'><title>${if (private) "Private tab" else "New tab"}</title>
+<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>
+<title>${if (private) "Private tab" else "New tab"}</title>
 <style>
-*{box-sizing:border-box}body{margin:0;padding:28px 18px;font-family:sans-serif;color:#eee;min-height:100vh;
-background:radial-gradient(circle at 20% 0%,${accent}55,transparent 55%),radial-gradient(circle at 100% 100%,#2b2dff33,transparent 50%),#17171b}
-h1{font-size:26px;margin:8px 0 22px;text-align:center;letter-spacing:.5px}h1 span{color:$accent}
-.stats{display:flex;gap:8px;margin-bottom:22px}.stats div{flex:1;background:#ffffff10;border-radius:14px;padding:12px 8px;text-align:center}
-.stats b{display:block;font-size:20px;color:$accent}.stats span{font-size:11px;color:#bbb}
-.priv{background:#8b5cf622;border:1px solid #8b5cf6;border-radius:14px;padding:14px;font-size:14px;line-height:1.5;margin-bottom:22px}
-form{display:flex;background:#fff;border-radius:26px;overflow:hidden;margin-bottom:26px}
-input{flex:1;border:0;padding:14px 18px;font-size:16px;outline:none;color:#111}button{border:0;background:$accent;color:#fff;padding:0 18px;font-size:15px}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.dial{display:flex;flex-direction:column;align-items:center;text-decoration:none;color:#ddd}
-.ic{width:52px;height:52px;border-radius:16px;background:#ffffff14;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:$accent}
-.lb{font-size:11px;margin-top:6px;text-align:center;overflow:hidden;white-space:nowrap;max-width:72px}
-.foot{margin-top:30px;text-align:center;font-size:11px;color:#888}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%}
+body{font-family:'Google Sans',Roboto,sans-serif;color:#eeecff;padding:44px 20px 28px;min-height:100vh;
+ background:radial-gradient(120% 60% at 50% 0%,${glow}38,transparent 60%),linear-gradient(180deg,#120e2e,#0b0920 70%,#07061a)}
+#sky{position:fixed;left:0;top:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+.clock{text-align:center;font-size:76px;font-weight:800;letter-spacing:-2px;line-height:1;
+ background:linear-gradient(90deg,#8b5cf6,#60a5fa 55%,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
+.date{text-align:center;color:#c9c5ef;font-size:15px;margin-top:10px;letter-spacing:.3px}
+.hello{text-align:center;font-size:18px;margin-top:12px;color:#e6e3ff}
+.logo{text-align:center;margin:30px 0 4px;font-size:34px;font-weight:800;letter-spacing:8px;
+ background:linear-gradient(90deg,#8b5cf6,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{text-align:center;font-size:11px;letter-spacing:7px;color:#8f8bc0;margin-bottom:26px}
+form{display:flex;align-items:center;background:#ffffff0d;border:1px solid #6d63c455;border-radius:30px;
+ box-shadow:0 0 24px ${glow}22;margin-bottom:14px}
+input{flex:1;min-width:0;background:transparent;border:0;outline:none;color:#fff;font-size:16px;padding:16px 22px}
+input::placeholder{color:#a7a3d6}
+button{background:linear-gradient(135deg,#8b5cf6,#22d3ee);border:0;color:#fff;width:42px;height:42px;border-radius:50%;
+ margin-right:6px;font-size:18px;flex:none}
+.chips{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:26px}
+.chips span{font-size:11px;color:#b9b5e6;background:#ffffff0a;border:1px solid #ffffff12;padding:5px 10px;border-radius:20px}
+.priv{background:#c026d31f;border:1px solid #c026d366;border-radius:16px;padding:12px 14px;font-size:13px;line-height:1.5;margin-bottom:24px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 10px}
+.tile{display:flex;flex-direction:column;align-items:center;text-decoration:none;color:#dcd9f7}
+.ic{width:62px;height:62px;border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:24px;
+ font-weight:800;color:#fff;box-shadow:0 6px 18px #0008,inset 0 1px 0 #ffffff33;transition:transform .12s}
+.tile:active .ic{transform:scale(.92)}
+.lb{font-size:12px;margin-top:8px;max-width:76px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sec{margin:28px 2px 12px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#8f8bc0}
+.foot{margin-top:34px;text-align:center;font-size:11px;color:#7d79ad}
 </style></head><body>
-<h1>Quantum <span>Browser</span></h1>
-$header
-<form action='${esc(engine.url)}' method='get'><input name='${engine.param}' placeholder='Search ${esc(engine.label)} or type a URL' autocomplete='off'><button>Go</button></form>
-<div class='grid'>$dialHtml</div>
-<div class='foot'>🛡 Shields: ${Shields.ruleCount} filter rules active · ${stats.httpsUpgrades} HTTPS upgrades</div>
+<canvas id='sky'></canvas>
+<div class='clock' id='clock'>--:--</div>
+<div class='date' id='date'></div>
+<div class='hello' id='hello'></div>
+<div class='logo'>QUANTUM</div>
+<div class='sub'>PRIVATE BROWSER</div>
+<form action='${esc(engine.url)}' method='get'>
+ <input name='${engine.param}' placeholder='Search ${esc(engine.label)} or type a link' autocomplete='off' enterkeyhint='go'>
+ <button aria-label='Search'>⌕</button></form>
+$note
+<div class='grid'>$tiles</div>
+$bookmarkHtml
+<div class='foot'>Shields on · ${Shields.ruleCount} filter rules · ${stats.httpsUpgrades} HTTPS upgrades</div>
+<script>
+(function(){
+  function pad(n){ return (n < 10 ? '0' : '') + n; }
+  function tick(){
+    var d = new Date(), h = d.getHours();
+    document.getElementById('clock').textContent = pad(h) + ':' + pad(d.getMinutes());
+    document.getElementById('date').textContent = d.toLocaleDateString('en-GB', {weekday:'long', day:'numeric', month:'short'});
+    document.getElementById('hello').textContent =
+      h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 21 ? 'Good evening' : 'Good night';
+  }
+  tick(); setInterval(tick, 10000);
+  var c = document.getElementById('sky'), x = c.getContext('2d');
+  function draw(){
+    var s = window.devicePixelRatio || 1, w = c.width = innerWidth * s, ht = c.height = innerHeight * s;
+    var seed = 7; function rnd(){ seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
+    var p = []; for (var i = 0; i < 46; i++) p.push([rnd() * w, rnd() * ht]);
+    var lim = 120 * s;
+    x.lineWidth = s * 0.6;
+    for (var a = 0; a < p.length; a++) for (var b = a + 1; b < p.length; b++) {
+      var dx = p[a][0] - p[b][0], dy = p[a][1] - p[b][1], dd = Math.sqrt(dx * dx + dy * dy);
+      if (dd < lim) { x.strokeStyle = 'rgba(124,92,255,' + (0.22 * (1 - dd / lim)) + ')';
+        x.beginPath(); x.moveTo(p[a][0], p[a][1]); x.lineTo(p[b][0], p[b][1]); x.stroke(); }
+    }
+    x.fillStyle = 'rgba(160,150,255,0.55)';
+    for (var k = 0; k < p.length; k++) { x.beginPath(); x.arc(p[k][0], p[k][1], (1 + (k % 3)) * s, 0, 6.3); x.fill(); }
+  }
+  draw(); addEventListener('resize', draw);
+})();
+</script>
 </body></html>"""
     }
 }

@@ -38,6 +38,7 @@ class Prefs(context: Context) {
     var desktopModeDefault by bool("desktop_default", false)
     var clearOnExit by bool("clear_on_exit", false)
     var restoreTabs by bool("restore_tabs", true)
+    var addressBarBottom by bool("address_bar_bottom", true)
     var sendGpc by bool("gpc", true)
     var aiApiKey by string("ai_key", "")
     var lastListUpdate by long("list_update", 0L)

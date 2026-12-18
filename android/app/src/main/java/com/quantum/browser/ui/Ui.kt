@@ -15,14 +15,16 @@ import android.widget.TextView
 
 /** Programmatic view helpers and the app palette (no XML layouts, no extra libraries). */
 object Ui {
-    val BG = Color.parseColor("#17171b")
-    val SURFACE = Color.parseColor("#24242a")
-    val SURFACE_2 = Color.parseColor("#303038")
-    val TEXT = Color.parseColor("#f0f0f3")
-    val MUTED = Color.parseColor("#9a9aa6")
-    val ACCENT = Color.parseColor("#fb542b")
-    val PRIVATE = Color.parseColor("#4c2a99")
-    val PRIVATE_ACCENT = Color.parseColor("#8b5cf6")
+    // Quantum palette: deep night blue with purple and cyan light, as on the home screen.
+    val BG = Color.parseColor("#0e0b22")
+    val SURFACE = Color.parseColor("#1b1738")
+    val SURFACE_2 = Color.parseColor("#2a2452")
+    val TEXT = Color.parseColor("#eeecff")
+    val MUTED = Color.parseColor("#9b97c4")
+    val ACCENT = Color.parseColor("#7c5cff")
+    val CYAN = Color.parseColor("#22d3ee")
+    val PRIVATE = Color.parseColor("#2c1163")
+    val PRIVATE_ACCENT = Color.parseColor("#c026d3")
     val GOOD = Color.parseColor("#2fbf71")
 
     fun Context.dp(v: Int): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()

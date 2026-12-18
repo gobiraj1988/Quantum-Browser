@@ -36,6 +36,7 @@ class SettingsActivity : Activity() {
                     prefs.searchEngine = engines[i]; v.text = engines[i].label; d.dismiss()
                 }.show()
         })
+        box.addView(Ui.switchRow(this, "Address bar at the bottom", "Easier to reach with one hand", prefs.addressBarBottom) { prefs.addressBarBottom = it })
         box.addView(Ui.switchRow(this, "Restore tabs on launch", null, prefs.restoreTabs) { prefs.restoreTabs = it })
         box.addView(Ui.switchRow(this, "Request desktop sites by default", null, prefs.desktopModeDefault) { prefs.desktopModeDefault = it })
         box.addView(Ui.switchRow(this, "Night mode for web pages", "Darkens sites that have no dark theme", prefs.nightMode) { prefs.nightMode = it })
