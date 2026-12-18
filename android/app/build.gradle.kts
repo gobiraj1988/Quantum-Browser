@@ -11,11 +11,21 @@ android {
         applicationId = "com.quantum.browser"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI builds number themselves from the GitHub run, so each APK installs as an update.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "1.1.$run"
     }
 
     signingConfigs {
+        // A fixed debug key in the repo, so every test APK is signed the same way and installs
+        // over the previous one. (CI used a new random debug key each run, so updates failed.)
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         // Release signing comes from environment variables so the keystore is never committed.
         create("release") {
             val ks = System.getenv("QUANTUM_KEYSTORE")
