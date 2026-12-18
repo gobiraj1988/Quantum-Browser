@@ -23,6 +23,13 @@ class FilterMatcherTest {
         assertFalse(m.shouldBlock("google.com", "example.org", Mode.STANDARD))
     }
 
+    @Test fun videoHostsAreNeverBlocked() {
+        val m = matcher("0.0.0.0 r3---sn-abc.googlevideo.com", "||i.ytimg.com^", "||doubleclick.net^")
+        assertFalse(m.shouldBlock("r3---sn-abc.googlevideo.com", "m.youtube.com", Mode.AGGRESSIVE))
+        assertFalse(m.shouldBlock("i.ytimg.com", "m.youtube.com", Mode.AGGRESSIVE))
+        assertTrue(m.shouldBlock("googleads.g.doubleclick.net", "m.youtube.com", Mode.STANDARD))
+    }
+
     @Test fun exceptionRuleWins() {
         val m = matcher("||tracker.com^", "@@||cdn.tracker.com^")
         assertTrue(m.shouldBlock("pixel.tracker.com", "site.com", Mode.AGGRESSIVE))

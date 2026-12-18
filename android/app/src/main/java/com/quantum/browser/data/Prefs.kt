@@ -38,6 +38,11 @@ class Prefs(context: Context) {
     var desktopModeDefault by bool("desktop_default", false)
     var clearOnExit by bool("clear_on_exit", false)
     var restoreTabs by bool("restore_tabs", true)
+    /** Opens YouTube when the app starts, like opening the YouTube app. */
+    var startWithYouTube by bool("start_with_youtube", true)
+    /** On YouTube, hides the browser bars so it looks and feels like the YouTube app. */
+    var youtubeAppMode by bool("youtube_app_mode", true)
+    var addressBarBottom by bool("address_bar_bottom", true)
     var sendGpc by bool("gpc", true)
     var aiApiKey by string("ai_key", "")
     var lastListUpdate by long("list_update", 0L)

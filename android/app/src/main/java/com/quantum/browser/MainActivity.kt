@@ -9,8 +9,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +31,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.MimeTypeMap
 import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
@@ -78,6 +82,9 @@ class MainActivity : Activity(), TabHost {
     private lateinit var tabsBtn: TextView
     private lateinit var backBtn: TextView
     private lateinit var fwdBtn: TextView
+    private lateinit var bottomBar: LinearLayout
+    /** Side button shown on YouTube while the browser bars are hidden: tap for home, hold for the menu. */
+    private lateinit var homeBtn: TextView
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -103,6 +110,7 @@ class MainActivity : Activity(), TabHost {
     override fun onPause() {
         super.onPause()
         current?.webView?.onPause()
+        current?.webView?.pauseTimers()   // stops JS timers and layout in every tab while in the background
         saveTabs()
         QuantumApp.stats.flush()
         CookieManager.getInstance().flush()
@@ -111,6 +119,8 @@ class MainActivity : Activity(), TabHost {
     override fun onResume() {
         super.onResume()
         tabs.forEach { it.configure() }   // pick up changes made in Settings
+        placeAddressBar()
+        current?.webView?.resumeTimers()
         current?.webView?.onResume()
     }
 
@@ -184,10 +194,8 @@ class MainActivity : Activity(), TabHost {
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
-            visibility = View.GONE
+            visibility = View.INVISIBLE
         }
-        root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
-
         buildFindBar()
         root.addView(findBar)
 
@@ -196,10 +204,14 @@ class MainActivity : Activity(), TabHost {
         fullscreen = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
         stack.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stack.addView(fullscreen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // The progress bar floats over the page. When it sat in the layout, showing and hiding it
+        // resized the WebView by 3 dp on every load, and full-height pages like YouTube Shorts
+        // re-snapped and jumped while scrolling.
+        stack.addView(progress, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP))
         root.addView(stack, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // Bottom bar like Brave mobile: back · forward · new tab · tabs · menu
-        val bottom = LinearLayout(this).apply {
+        bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Ui.BG)
             gravity = Gravity.CENTER_VERTICAL
@@ -214,11 +226,38 @@ class MainActivity : Activity(), TabHost {
         val menu = Ui.iconButton(this, "⋮", "Menu") { showMenu(it) }
         newTab.setOnLongClickListener { openInNewTab(null, true); true }
         listOf(backBtn, fwdBtn, newTab, tabsBtn, menu).forEach {
-            bottom.addView(it, LinearLayout.LayoutParams(0, dp(52), 1f))
+            bottomBar.addView(it, LinearLayout.LayoutParams(0, dp(52), 1f))
         }
-        root.addView(bottom)
+        root.addView(bottomBar)
 
+        homeBtn = TextView(this).apply {
+            text = "Q"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            contentDescription = "Quantum home"
+            background = GradientDrawable().apply {
+                setColor(0xD97C5CFF.toInt())
+                val r = dp(28).toFloat()
+                cornerRadii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+            }
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+            setOnClickListener { goHome() }
+            setOnLongClickListener { showMenu(it); true }
+        }
+        stack.addView(homeBtn, FrameLayout.LayoutParams(dp(30), dp(56), Gravity.START or Gravity.CENTER_VERTICAL))
+
+        placeAddressBar()
         applyInsets()
+    }
+
+    /** Puts the address bar above the bottom buttons (one-hand use) or at the top, as set in Settings. */
+    private fun placeAddressBar() {
+        root.removeView(topBar)
+        val index = if (prefs.addressBarBottom) root.childCount - 1 else 0
+        root.addView(topBar, index)
     }
 
     private fun buildFindBar() {
@@ -250,7 +289,9 @@ class MainActivity : Activity(), TabHost {
     @Suppress("DEPRECATION")
     private fun applyInsets() {
         root.setOnApplyWindowInsetsListener { v, insets ->
-            if (Build.VERSION.SDK_INT >= 30) {
+            if (customView != null) {
+                v.setPadding(0, 0, 0, 0)   // full-screen video uses the whole screen
+            } else if (Build.VERSION.SDK_INT >= 30) {
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             } else {
@@ -304,6 +345,7 @@ class MainActivity : Activity(), TabHost {
         content.addView(tab.webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         current = tab
         tab.webView.onResume()
+        tab.loadDeferred()
         refreshChrome()
     }
 
@@ -325,12 +367,84 @@ class MainActivity : Activity(), TabHost {
 
     private fun restoreTabsOrNew() {
         val saved = if (prefs.restoreTabs) prefs.sp.getString("open_tabs", "").orEmpty().lines().filter { it.isNotBlank() } else emptyList()
-        if (saved.isEmpty()) { openInNewTab(null, false); return }
         saved.forEach { u ->
             val tab = BrowserTab(this, false, prefs, this)
-            tabs.add(tab); tab.load(u)
+            tabs.add(tab); tab.defer(u)
         }
-        switchTo(tabs.last())
+        // Like opening the YouTube app: go straight to YouTube, reusing its tab if one is open.
+        val youtube = if (prefs.startWithYouTube) tabs.lastOrNull { isYouTubeTab(it) } else null
+        when {
+            youtube != null -> switchTo(youtube)
+            prefs.startWithYouTube -> openInNewTab(YOUTUBE_URL, false)
+            tabs.isEmpty() -> openInNewTab(null, false)
+            else -> switchTo(tabs.last())
+        }
+    }
+
+    private fun isYouTubeTab(t: BrowserTab) = !t.isPrivate && Uri.parse(t.url).host?.let { BrowserTab.isYouTube(it) } == true
+
+    /** Shows the Quantum home screen, keeping the other tabs (YouTube included) open behind it. */
+    private fun goHome() {
+        val home = tabs.lastOrNull { it.isNewTab && it.isPrivate == (current?.isPrivate == true) }
+        if (home != null) { if (home !== current) switchTo(home); return }
+        val tab = BrowserTab(this, current?.isPrivate == true, prefs, this)
+        tabs.add(tab)
+        switchTo(tab)
+        tab.showNewTab()
+    }
+
+    /** A tile on the home screen goes back to the site's open tab, as an app would, instead of loading it again. */
+    override fun openFromHome(tab: BrowserTab, url: String): Boolean {
+        val uri = Uri.parse(url)
+        if (!(uri.path.isNullOrEmpty() || uri.path == "/") || uri.query != null) return false
+        val key = siteKey(uri.host ?: return false)
+        val open = tabs.lastOrNull {
+            it !== tab && it.isPrivate == tab.isPrivate && !it.isNewTab && siteKey(Uri.parse(it.url).host.orEmpty()) == key
+        } ?: return false
+        switchTo(open)
+        return true
+    }
+
+    private fun siteKey(h: String) = h.lowercase().removePrefix("www.").removePrefix("m.")
+
+    /** On YouTube the browser bars step aside so it looks like the YouTube app; the side button brings them back. */
+    private fun applyChromeMode() {
+        val tab = current ?: return
+        if (customView != null) return
+        val app = prefs.youtubeAppMode && !tab.isPrivate && tab.pageHost?.let { BrowserTab.isYouTube(it) } == true
+        topBar.visibility = if (app) View.GONE else View.VISIBLE
+        bottomBar.visibility = if (app) View.GONE else View.VISIBLE
+        homeBtn.visibility = if (app) View.VISIBLE else View.GONE
+        if (app) root.setBackgroundColor(YOUTUBE_BG)
+    }
+
+    private fun downloadVideo(tab: BrowserTab) {
+        val h = tab.pageHost
+        if (h != null && BrowserTab.isYouTube(h)) {
+            AlertDialog.Builder(this).setTitle("Download video")
+                .setMessage("YouTube doesn't allow its videos to be saved from a browser, so Quantum can't download them. " +
+                    "The YouTube app can keep videos for offline viewing with YouTube Premium.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        tab.webView.evaluateJavascript(PrivacyScripts.VIDEO_SOURCES) { raw ->
+            val list = runCatching {
+                val arr = org.json.JSONArray(org.json.JSONArray("[$raw]").getString(0))
+                List(arr.length()) { arr.getString(it) }
+            }.getOrDefault(emptyList())
+            val ua = tab.webView.settings.userAgentString
+            fun save(u: String) {
+                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(u)) ?: "video/mp4"
+                onDownload(tab, u, ua, "", mime)
+            }
+            when {
+                list.isEmpty() -> toast("No downloadable video on this page. Many sites stream videos in pieces that can't be saved.")
+                list.size == 1 -> save(list[0])
+                else -> AlertDialog.Builder(this).setTitle("Choose a video")
+                    .setItems(list.map { Uri.parse(it).lastPathSegment ?: it }.toTypedArray()) { _, i -> save(list[i]) }
+                    .setNegativeButton("Cancel", null).show()
+            }
+        }
     }
 
     private fun showTabSwitcher() {
@@ -401,6 +515,7 @@ class MainActivity : Activity(), TabHost {
         backBtn.alpha = if (tab.webView.canGoBack()) 1f else 0.35f
         fwdBtn.alpha = if (tab.webView.canGoForward()) 1f else 0.35f
         onShieldsCount(tab)
+        applyChromeMode()
     }
 
     // ── TabHost callbacks ────────────────────────────────────────────────────────────────────
@@ -409,7 +524,7 @@ class MainActivity : Activity(), TabHost {
     override fun onProgress(tab: BrowserTab, progress: Int) {
         if (tab !== current) return
         this.progress.progress = progress
-        this.progress.visibility = if (progress in 1..99) View.VISIBLE else View.GONE
+        this.progress.visibility = if (progress in 1..99) View.VISIBLE else View.INVISIBLE
     }
 
     override fun onShieldsCount(tab: BrowserTab) {
@@ -461,6 +576,20 @@ class MainActivity : Activity(), TabHost {
         customView = view; customViewCallback = callback
         fullscreen.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         fullscreen.visibility = View.VISIBLE
+        // The video only filled the page area before: hide the browser bars so it takes the whole screen.
+        topBar.visibility = View.GONE
+        bottomBar.visibility = View.GONE
+        findBar.visibility = View.GONE
+        homeBtn.visibility = View.GONE
+        root.setPadding(0, 0, 0, 0)
+        root.setBackgroundColor(Color.BLACK)
+        // Wide videos turn the phone sideways, as YouTube does; tall ones like Shorts stay upright.
+        current?.webView?.evaluateJavascript(PrivacyScripts.VIDEO_SIZE) { r ->
+            val size = r.trim('"').split('x').mapNotNull { it.toIntOrNull() }
+            if (customView != null && size.size == 2 && size[0] > size[1]) {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             window.insetsController?.let {
                 it.hide(WindowInsets.Type.systemBars())
@@ -478,8 +607,11 @@ class MainActivity : Activity(), TabHost {
         fullscreen.visibility = View.GONE
         customView = null
         customViewCallback?.onCustomViewHidden(); customViewCallback = null
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         if (Build.VERSION.SDK_INT >= 30) window.insetsController?.show(WindowInsets.Type.systemBars())
         else window.decorView.systemUiVisibility = 0
+        refreshChrome()
+        root.requestApplyInsets()
     }
 
     override fun showFileChooser(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
@@ -654,6 +786,10 @@ class MainActivity : Activity(), TabHost {
         m.add(0, 8, 0, if (tab.readerMode) "Exit reader mode" else "Reader mode").isEnabled = !tab.isNewTab
         m.add(0, 9, 0, "Quantum AI: summarize page").isEnabled = !tab.isNewTab
         m.add(0, 10, 0, "Quantum AI: ask about page").isEnabled = !tab.isNewTab
+        m.add(0, 17, 0, "Quantum AI: summary in Tamil").isEnabled = !tab.isNewTab
+        m.add(0, 18, 0, "Quantum AI: translate page to Tamil").isEnabled = !tab.isNewTab
+        m.add(0, 19, 0, "Download video").isEnabled = !tab.isNewTab
+        m.add(0, 20, 0, "Home")
         m.add(0, 11, 0, "Desktop site").apply { isCheckable = true; isChecked = tab.desktopMode }
         m.add(0, 12, 0, "Night mode for pages").apply { isCheckable = true; isChecked = prefs.nightMode }
         m.add(0, 13, 0, "Share").isEnabled = !tab.isNewTab
@@ -672,6 +808,11 @@ class MainActivity : Activity(), TabHost {
                 8 -> toggleReader(tab)
                 9 -> askAi(tab, "Summarize this page.")
                 10 -> promptAiQuestion(tab)
+                19 -> downloadVideo(tab)
+                20 -> goHome()
+                17 -> askAi(tab, "Summarize this page in Tamil (தமிழ்). Use short, simple bullet points.")
+                18 -> askAi(tab, "Translate the main content of this page into natural, simple Tamil (தமிழ்). " +
+                    "Keep names, numbers and links as they are. Skip menus, ads and footers.")
                 11 -> tab.setDesktop(!tab.desktopMode)
                 12 -> { prefs.nightMode = !prefs.nightMode; tabs.forEach { it.applyNightMode() } }
                 13 -> share(tab.title, tab.url)
@@ -839,5 +980,7 @@ class MainActivity : Activity(), TabHost {
         private const val REQ_FILE = 101
         private const val REQ_MEDIA = 102
         private const val REQ_GEO = 103
+        private const val YOUTUBE_URL = "https://m.youtube.com/"
+        private val YOUTUBE_BG = Color.rgb(15, 15, 15)
     }
 }

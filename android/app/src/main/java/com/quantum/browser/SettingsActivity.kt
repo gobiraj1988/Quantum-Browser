@@ -18,6 +18,12 @@ class SettingsActivity : Activity() {
 
     private val prefs get() = QuantumApp.prefs
 
+    @Suppress("DEPRECATION")
+    private fun versionLabel(): String = runCatching {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        "${info.versionName} (build ${info.longVersionCode})"
+    }.getOrDefault("unknown")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "Settings"
@@ -36,7 +42,10 @@ class SettingsActivity : Activity() {
                     prefs.searchEngine = engines[i]; v.text = engines[i].label; d.dismiss()
                 }.show()
         })
+        box.addView(Ui.switchRow(this, "Address bar at the bottom", "Easier to reach with one hand", prefs.addressBarBottom) { prefs.addressBarBottom = it })
         box.addView(Ui.switchRow(this, "Restore tabs on launch", null, prefs.restoreTabs) { prefs.restoreTabs = it })
+        box.addView(Ui.switchRow(this, "Open YouTube when the app starts", null, prefs.startWithYouTube) { prefs.startWithYouTube = it })
+        box.addView(Ui.switchRow(this, "YouTube app look", "Hides the browser bars on YouTube. Tap the side button for home", prefs.youtubeAppMode) { prefs.youtubeAppMode = it })
         box.addView(Ui.switchRow(this, "Request desktop sites by default", null, prefs.desktopModeDefault) { prefs.desktopModeDefault = it })
         box.addView(Ui.switchRow(this, "Night mode for web pages", "Darkens sites that have no dark theme", prefs.nightMode) { prefs.nightMode = it })
 
@@ -89,7 +98,8 @@ class SettingsActivity : Activity() {
         box.addView(Ui.header(this, "About"))
         box.addView(Ui.text(this,
             "Shields use EasyList, EasyPrivacy, StevenBlack hosts and Peter Lowe's list — the same public lists used by Brave and uBlock Origin.",
-            13f, Ui.MUTED).apply { setPadding(dp(18), dp(4), dp(18), dp(40)) })
+            13f, Ui.MUTED).apply { setPadding(dp(18), dp(4), dp(18), dp(8)) })
+        box.addView(Ui.text(this, "Version ${versionLabel()}", 13f, Ui.TEXT).apply { setPadding(dp(18), dp(4), dp(18), dp(40)) })
 
         val scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG); addView(box) }
         @Suppress("DEPRECATION")
