@@ -174,6 +174,24 @@ object PrivacyScripts {
 })();
 """
 
+    /** Direct video file links on the page (not stream blobs), for the video downloader. Returns a JSON string. */
+    const val VIDEO_SOURCES = """(function(){
+  var out = [], seen = {};
+  function add(u){ if (!u) return; try { u = new URL(u, location.href).href; } catch (e) { return; }
+    if (u.indexOf('http') !== 0 || seen[u]) return; seen[u] = 1; out.push(u); }
+  var vs = document.querySelectorAll('video');
+  for (var i = 0; i < vs.length; i++) { add(vs[i].currentSrc || vs[i].src);
+    var ss = vs[i].querySelectorAll('source'); for (var j = 0; j < ss.length; j++) add(ss[j].src); }
+  var m = document.querySelectorAll('meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"]');
+  for (var k = 0; k < m.length; k++) add(m[k].content);
+  var a = document.querySelectorAll('a[href]');
+  for (var n = 0; n < a.length; n++) if (/\.(mp4|webm|mov|m4v|3gp|mkv)(\?|#|${'$'})/i.test(a[n].href)) add(a[n].href);
+  return JSON.stringify(out.slice(0, 20));
+})();"""
+
+    /** Size of the playing video as "width x height", used to turn the phone for full screen. */
+    const val VIDEO_SIZE = "(function(){ var v = document.fullscreenElement && document.fullscreenElement.tagName === 'VIDEO' ? document.fullscreenElement : (document.fullscreenElement ? document.fullscreenElement.querySelector('video') : null); if (!v) v = document.querySelector('video'); return v ? v.videoWidth + 'x' + v.videoHeight : ''; })();"
+
     const val PAGE_TEXT = "(function(){ return (document.title + '\\n\\n' + (document.body ? document.body.innerText : '')).substring(0, 15000); })();"
 
     fun jsString(s: String): String {

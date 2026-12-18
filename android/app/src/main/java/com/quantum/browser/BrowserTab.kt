@@ -47,6 +47,8 @@ interface TabHost {
     fun onLongPress(tab: BrowserTab, result: WebView.HitTestResult)
     fun onSslError(tab: BrowserTab, url: String)
     fun launchExternal(uri: Uri): Boolean
+    /** A link tapped on the home screen; returns true if an open tab of that site was shown instead. */
+    fun openFromHome(tab: BrowserTab, url: String): Boolean
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -219,6 +221,7 @@ class BrowserTab(
             }
             if (!request.isForMainFrame) return false
             val s = uri.toString()
+            if (isNewTab && host.openFromHome(this@BrowserTab, s)) return true
             // Site redirected our HTTPS upgrade back to HTTP: it has no working HTTPS, stop upgrading it.
             if (request.isRedirect && scheme == "http" && uri.host != null && uri.host == pendingUpgradeHost) {
                 pendingUpgradeHost = null

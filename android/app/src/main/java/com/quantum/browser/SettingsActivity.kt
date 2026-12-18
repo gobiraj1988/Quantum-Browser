@@ -38,6 +38,8 @@ class SettingsActivity : Activity() {
         })
         box.addView(Ui.switchRow(this, "Address bar at the bottom", "Easier to reach with one hand", prefs.addressBarBottom) { prefs.addressBarBottom = it })
         box.addView(Ui.switchRow(this, "Restore tabs on launch", null, prefs.restoreTabs) { prefs.restoreTabs = it })
+        box.addView(Ui.switchRow(this, "Open YouTube when the app starts", null, prefs.startWithYouTube) { prefs.startWithYouTube = it })
+        box.addView(Ui.switchRow(this, "YouTube app look", "Hides the browser bars on YouTube. Tap the side button for home", prefs.youtubeAppMode) { prefs.youtubeAppMode = it })
         box.addView(Ui.switchRow(this, "Request desktop sites by default", null, prefs.desktopModeDefault) { prefs.desktopModeDefault = it })
         box.addView(Ui.switchRow(this, "Night mode for web pages", "Darkens sites that have no dark theme", prefs.nightMode) { prefs.nightMode = it })
 
