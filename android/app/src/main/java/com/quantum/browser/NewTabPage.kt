@@ -57,6 +57,16 @@ object NewTabPage {
                 tileHtml(Tile(name.take(14), b.url, name.trim().take(1).uppercase(), "linear-gradient(145deg,#3a2f7a,#211a4d)"))
             } + "</div>"
         val glow = if (private) "#c026d3" else "#7c5cff"
+        val actions = "<div class='acts'>" + listOf(
+            Triple("🕘", "History", "quantum://history"), Triple("🎵", "Playlists", "quantum://playlists"),
+            Triple("🔖", "Bookmarks", "quantum://bookmarks"), Triple("⬇", "Downloads", "quantum://downloads"),
+        ).joinToString("") { (i, l, u) -> "<a href='$u'><span>$i</span>$l</a>" } + "</div>"
+        val recent = if (private) "" else QuantumApp.history.all().take(5).let { r ->
+            if (r.isEmpty()) "" else "<div class='sec'>Continue</div><div class='recent'>" + r.joinToString("") { e ->
+                val host = android.net.Uri.parse(e.url).host.orEmpty().removePrefix("www.").removePrefix("m.")
+                "<a href='${esc(e.url)}'><b>${esc(e.title.ifBlank { e.url }.take(70))}</b><i>${esc(host)}</i></a>"
+            } + "</div>"
+        }
         val note = if (private)
             "<div class='priv'><b>Private tab</b> · pages you visit here aren't saved to history, cache or form data. Shields stay up. On Android, cookies are shared with normal tabs.</div>"
         else
@@ -94,6 +104,16 @@ button{background:linear-gradient(135deg,#8b5cf6,#22d3ee);border:0;color:#fff;wi
 .tile:active .ic{transform:scale(.92)}
 .lb{font-size:12px;margin-top:8px;max-width:76px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sec{margin:28px 2px 12px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#8f8bc0}
+.acts{display:flex;gap:8px;margin:0 0 24px}
+.acts a{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;color:#cfcaf7;font-size:11px;
+ padding:10px 0;border-radius:16px;background:#ffffff0a;border:1px solid #ffffff12}
+.acts a span{font-size:18px}
+.recent a{display:flex;flex-direction:column;text-decoration:none;padding:10px 14px;margin-bottom:8px;border-radius:14px;
+ background:#ffffff08;border:1px solid #ffffff10}
+.recent b{color:#eeecff;font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent i{color:#8f8bc0;font-size:11px;font-style:normal;margin-top:2px}
+.tip{display:block;margin-top:22px;text-align:center;font-size:12px;color:#9b97c4;text-decoration:none}
+.tip b{color:#22d3ee}
 .foot{margin-top:34px;text-align:center;font-size:11px;color:#7d79ad}
 </style></head><body>
 <canvas id='sky'></canvas>
@@ -106,8 +126,11 @@ button{background:linear-gradient(135deg,#8b5cf6,#22d3ee);border:0;color:#fff;wi
  <input name='${engine.param}' placeholder='Search ${esc(engine.label)} or type a link' autocomplete='off' enterkeyhint='go'>
  <button aria-label='Search'>⌕</button></form>
 $note
+$actions
 <div class='grid'>$tiles</div>
+$recent
 $bookmarkHtml
+<a class='tip' href='quantum://shortcuts'>Tip: type <b>yt</b> and your words to search YouTube · more shortcuts</a>
 <div class='foot'>Shields on · ${Shields.ruleCount} filter rules · ${stats.httpsUpgrades} HTTPS upgrades</div>
 <script>
 (function(){

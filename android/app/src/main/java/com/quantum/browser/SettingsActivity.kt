@@ -42,6 +42,12 @@ class SettingsActivity : Activity() {
                     prefs.searchEngine = engines[i]; v.text = engines[i].label; d.dismiss()
                 }.show()
         })
+        box.addView(Ui.valueRow(this, "Search shortcuts", "yt, !g, !w, !img, !map, !tr and more") {
+            AlertDialog.Builder(this).setTitle("Search shortcuts")
+                .setMessage("Type a shortcut, a space and your words in the address bar.\nExample: yt tamil songs\n\n" +
+                    com.quantum.browser.data.SearchShortcuts.help())
+                .setPositiveButton("OK", null).show()
+        })
         box.addView(Ui.switchRow(this, "Address bar at the bottom", "Easier to reach with one hand", prefs.addressBarBottom) { prefs.addressBarBottom = it })
         box.addView(Ui.switchRow(this, "Restore tabs on launch", null, prefs.restoreTabs) { prefs.restoreTabs = it })
         box.addView(Ui.switchRow(this, "Open YouTube when the app starts", null, prefs.startWithYouTube) { prefs.startWithYouTube = it })

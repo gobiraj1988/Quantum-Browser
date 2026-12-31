@@ -3,6 +3,7 @@ package com.quantum.browser
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -18,13 +19,19 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
+import android.text.format.DateUtils
 import android.util.Patterns
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
@@ -46,9 +53,9 @@ import android.widget.EditText
 import android.widget.Filter
 import android.widget.Filterable
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -56,6 +63,7 @@ import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import com.quantum.browser.ai.QuantumAi
 import com.quantum.browser.data.PageEntry
+import com.quantum.browser.data.SearchShortcuts
 import com.quantum.browser.shields.FilterMatcher
 import com.quantum.browser.shields.PrivacyScripts
 import com.quantum.browser.shields.Shields
@@ -87,6 +95,20 @@ class MainActivity : Activity(), TabHost {
     private lateinit var homeBtn: TextView
 
     private var customView: View? = null
+
+    // Playlist that is playing: the next item opens when the current video ends.
+    private var queue: List<PageEntry> = emptyList()
+    private var queueIndex = -1
+    private var queueName = ""
+    private var queueTab: BrowserTab? = null
+    private var queueAdvancedAt = 0L
+    private val queueHandler = Handler(Looper.getMainLooper())
+    private val queueTick = object : Runnable {
+        override fun run() {
+            checkQueue()
+            if (queueIndex >= 0) queueHandler.postDelayed(this, 1500)
+        }
+    }
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
@@ -125,6 +147,7 @@ class MainActivity : Activity(), TabHost {
     }
 
     override fun onDestroy() {
+        stopQueue()
         if (isFinishing && prefs.clearOnExit) clearBrowsingData(silent = true)
         tabs.forEach { it.destroy() }
         tabs.clear()
@@ -420,13 +443,7 @@ class MainActivity : Activity(), TabHost {
 
     private fun downloadVideo(tab: BrowserTab) {
         val h = tab.pageHost
-        if (h != null && BrowserTab.isYouTube(h)) {
-            AlertDialog.Builder(this).setTitle("Download video")
-                .setMessage("YouTube doesn't allow its videos to be saved from a browser, so Quantum can't download them. " +
-                    "The YouTube app can keep videos for offline viewing with YouTube Premium.")
-                .setPositiveButton("OK", null).show()
-            return
-        }
+        if (h != null && BrowserTab.isYouTube(h)) { showYouTubeDownloadNote(); return }
         tab.webView.evaluateJavascript(PrivacyScripts.VIDEO_SOURCES) { raw ->
             val list = runCatching {
                 val arr = org.json.JSONArray(org.json.JSONArray("[$raw]").getString(0))
@@ -488,6 +505,7 @@ class MainActivity : Activity(), TabHost {
         val s = input.trim()
         if (s.isEmpty()) return BrowserTab.NEWTAB_URL
         if (s.startsWith("http://") || s.startsWith("https://") || s.startsWith("quantum://")) return s
+        SearchShortcuts.resolve(s)?.let { return it }
         if (!s.contains(' ') && (Patterns.WEB_URL.matcher(s).matches() || s.startsWith("localhost"))) return "https://$s"
         return prefs.searchEngine.queryUrl(s)
     }
@@ -681,8 +699,8 @@ class MainActivity : Activity(), TabHost {
     override fun onLongPress(tab: BrowserTab, result: WebView.HitTestResult) {
         val link = result.extra ?: return
         val isImage = result.type == WebView.HitTestResult.IMAGE_TYPE || result.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
-        val options = mutableListOf("Open in new tab", "Open in private tab", "Copy link", "Share link")
-        if (isImage) options += "Download image"
+        val options = mutableListOf("Open in new tab", "Open in private tab", "Copy link", "Share link", "Add to playlist")
+        options += if (isImage) "Download image" else "Download link"
         AlertDialog.Builder(this)
             .setTitle(link.take(120))
             .setItems(options.toTypedArray()) { _, which ->
@@ -693,6 +711,8 @@ class MainActivity : Activity(), TabHost {
                     "Share link" -> share(link, link)
                     "Download image" -> startDownload(link, tab.webView.settings.userAgentString,
                         URLUtil.guessFileName(link, null, null), null)
+                    "Download link" -> downloadLink(link)
+                    "Add to playlist" -> addToPlaylist(link, link)
                 }
             }.show()
     }
@@ -706,6 +726,16 @@ class MainActivity : Activity(), TabHost {
     }
 
     override fun launchExternal(uri: Uri): Boolean {
+        if (uri.scheme == "quantum") {   // buttons on the home screen
+            when (uri.host) {
+                "history" -> showHistory()
+                "playlists" -> showPlaylists()
+                "bookmarks" -> showPageList("Bookmarks", QuantumApp.bookmarks)
+                "downloads" -> runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
+                "shortcuts" -> showShortcutHelp()
+            }
+            return true
+        }
         return try {
             val intent = if (uri.scheme == "intent") Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE); component = null; selector = null
@@ -775,54 +805,283 @@ class MainActivity : Activity(), TabHost {
     }
 
     // ── Main menu ────────────────────────────────────────────────────────────────────────────
-    private fun showMenu(anchor: View) {
+    /** One item of the main menu sheet. */
+    private class MenuAction(val icon: String, val label: String, val enabled: Boolean = true, val run: () -> Unit)
+
+    /** Main menu as a bottom sheet of round icons, easier to scan and tap than a long list. */
+    private fun showMenu(@Suppress("UNUSED_PARAMETER") anchor: View) {
         val tab = current ?: return
-        val pm = PopupMenu(this, anchor)
-        val m = pm.menu
-        m.add(0, 1, 0, "New tab"); m.add(0, 2, 0, "New private tab")
-        m.add(0, 3, 0, if (QuantumApp.bookmarks.contains(tab.url)) "Remove bookmark" else "Add bookmark").isEnabled = !tab.isNewTab
-        m.add(0, 4, 0, "Bookmarks"); m.add(0, 5, 0, "History"); m.add(0, 6, 0, "Downloads")
-        m.add(0, 7, 0, "Find in page").isEnabled = !tab.isNewTab
-        m.add(0, 8, 0, if (tab.readerMode) "Exit reader mode" else "Reader mode").isEnabled = !tab.isNewTab
-        m.add(0, 9, 0, "Quantum AI: summarize page").isEnabled = !tab.isNewTab
-        m.add(0, 10, 0, "Quantum AI: ask about page").isEnabled = !tab.isNewTab
-        m.add(0, 17, 0, "Quantum AI: summary in Tamil").isEnabled = !tab.isNewTab
-        m.add(0, 18, 0, "Quantum AI: translate page to Tamil").isEnabled = !tab.isNewTab
-        m.add(0, 19, 0, "Download video").isEnabled = !tab.isNewTab
-        m.add(0, 20, 0, "Home")
-        m.add(0, 11, 0, "Desktop site").apply { isCheckable = true; isChecked = tab.desktopMode }
-        m.add(0, 12, 0, "Night mode for pages").apply { isCheckable = true; isChecked = prefs.nightMode }
-        m.add(0, 13, 0, "Share").isEnabled = !tab.isNewTab
-        m.add(0, 14, 0, "Reload")
-        m.add(0, 15, 0, "Clear browsing data")
-        m.add(0, 16, 0, "Settings")
-        pm.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> openInNewTab(null, false)
-                2 -> openInNewTab(null, true)
-                3 -> toggleBookmark(tab)
-                4 -> showPageList("Bookmarks", QuantumApp.bookmarks)
-                5 -> showPageList("History", QuantumApp.history)
-                6 -> runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
-                7 -> openFind()
-                8 -> toggleReader(tab)
-                9 -> askAi(tab, "Summarize this page.")
-                10 -> promptAiQuestion(tab)
-                19 -> downloadVideo(tab)
-                20 -> goHome()
-                17 -> askAi(tab, "Summarize this page in Tamil (தமிழ்). Use short, simple bullet points.")
-                18 -> askAi(tab, "Translate the main content of this page into natural, simple Tamil (தமிழ்). " +
+        val page = !tab.isNewTab
+        val saved = page && QuantumApp.bookmarks.contains(tab.url)
+        val actions = listOfNotNull(
+            if (queueIndex >= 0) MenuAction("⏭", "Next in playlist") { playNext() } else null,
+            MenuAction("⌂", "Home") { goHome() },
+            MenuAction("＋", "New tab") { openInNewTab(null, false) },
+            MenuAction("🕶", "Private tab") { openInNewTab(null, true) },
+            MenuAction(if (saved) "★" else "☆", if (saved) "Saved" else "Bookmark", page) { toggleBookmark(tab) },
+            MenuAction("🔖", "Bookmarks") { showPageList("Bookmarks", QuantumApp.bookmarks) },
+            MenuAction("🕘", "History") { showHistory() },
+            MenuAction("🎵", "Playlists") { showPlaylists() },
+            MenuAction("➕", "Add to playlist", page) { addToPlaylist(tab.title, tab.url) },
+            MenuAction("⬇", "Download video", page) { downloadVideo(tab) },
+            MenuAction("🔗", "Download link") { promptDownloadLink() },
+            MenuAction("📂", "Downloads") { runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } },
+            MenuAction("🔍", "Find in page", page) { openFind() },
+            MenuAction("📖", if (tab.readerMode) "Exit reader" else "Reader", page) { toggleReader(tab) },
+            MenuAction("✨", "AI summary", page) { askAi(tab, "Summarize this page.") },
+            MenuAction("த", "Tamil summary", page) { askAi(tab, "Summarize this page in Tamil (தமிழ்). Use short, simple bullet points.") },
+            MenuAction("🌐", "Translate Tamil", page) {
+                askAi(tab, "Translate the main content of this page into natural, simple Tamil (தமிழ்). " +
                     "Keep names, numbers and links as they are. Skip menus, ads and footers.")
-                11 -> tab.setDesktop(!tab.desktopMode)
-                12 -> { prefs.nightMode = !prefs.nightMode; tabs.forEach { it.applyNightMode() } }
-                13 -> share(tab.title, tab.url)
-                14 -> tab.reload()
-                15 -> confirmClearData()
-                16 -> startActivity(Intent(this, SettingsActivity::class.java))
+            },
+            MenuAction("💬", "Ask AI", page) { promptAiQuestion(tab) },
+            MenuAction("🖥", if (tab.desktopMode) "Mobile site" else "Desktop site") { tab.setDesktop(!tab.desktopMode) },
+            MenuAction("🌙", if (prefs.nightMode) "Night off" else "Night mode") {
+                prefs.nightMode = !prefs.nightMode; tabs.forEach { it.applyNightMode() }
+            },
+            MenuAction("↗", "Share", page) { share(tab.title, tab.url) },
+            MenuAction("⟳", "Reload") { tab.reload() },
+            MenuAction("🧹", "Clear data") { confirmClearData() },
+            MenuAction("⚙", "Settings") { startActivity(Intent(this, SettingsActivity::class.java)) },
+        )
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val sheet = Ui.vertical(this).apply {
+            setPadding(dp(14), dp(10), dp(14), dp(18))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Ui.SURFACE_2, Ui.SURFACE)).apply {
+                val r = dp(26).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
+        }
+        sheet.addView(View(this).apply { background = Ui.rounded(Ui.MUTED, dp(3).toFloat()); alpha = 0.5f },
+            LinearLayout.LayoutParams(dp(40), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
+        if (page) {
+            sheet.addView(Ui.text(this, tab.title, 15f, Ui.TEXT, bold = true).apply { isSingleLine = true; setPadding(dp(6), 0, dp(6), 0) })
+            sheet.addView(Ui.text(this, Uri.parse(tab.url).host ?: tab.url, 12f, Ui.MUTED).apply {
+                isSingleLine = true; setPadding(dp(6), dp(2), dp(6), dp(10))
+            })
+        }
+        val grid = GridLayout(this).apply { columnCount = 4 }
+        actions.forEach { a ->
+            val cell = Ui.vertical(this).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(2), dp(8), dp(2), dp(6))
+                isEnabled = a.enabled
+                alpha = if (a.enabled) 1f else 0.35f
+                background = Ui.rounded(Color.TRANSPARENT, dp(14).toFloat())
+                contentDescription = a.label
+                setOnClickListener { if (a.enabled) { dialog.dismiss(); a.run() } }
+            }
+            cell.addView(TextView(this).apply {
+                text = a.icon; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                background = Ui.rounded(Color.argb(60, 124, 92, 255), dp(24).toFloat())
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            cell.addView(Ui.text(this, a.label, 11f, Ui.TEXT).apply {
+                gravity = Gravity.CENTER; maxLines = 2; setPadding(0, dp(6), 0, 0)
+            })
+            grid.addView(cell, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply {
+                width = 0
+            })
+        }
+        sheet.addView(ScrollView(this).apply { addView(grid) })
+        dialog.setContentView(sheet)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
+    }
+
+    // ── History, playlists, downloads ────────────────────────────────────────────────────────
+    /** History you can search, open, add to a playlist or delete one by one. */
+    private fun showHistory() {
+        val all = QuantumApp.history.all()
+        if (all.isEmpty()) { toast("No history yet"); return }
+        var shown = all
+        val box = Ui.vertical(this).apply { setPadding(dp(16), dp(8), dp(16), 0) }
+        val search = EditText(this).apply {
+            hint = "Search history"; isSingleLine = true
+            setTextColor(Ui.TEXT); setHintTextColor(Ui.MUTED)
+            background = Ui.rounded(Ui.SURFACE, dp(18).toFloat())
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        val list = ListView(this).apply { divider = null }
+        val adapter = object : BaseAdapter() {
+            override fun getCount() = shown.size
+            override fun getItem(p: Int) = shown[p]
+            override fun getItemId(p: Int) = p.toLong()
+            override fun getView(p: Int, convertView: View?, parent: ViewGroup?): View {
+                val e = shown[p]
+                return Ui.vertical(this@MainActivity).apply {
+                    setPadding(dp(6), dp(10), dp(6), dp(10))
+                    addView(Ui.text(this@MainActivity, e.title.ifBlank { e.url }, 14f).apply { isSingleLine = true })
+                    val ago = DateUtils.getRelativeTimeSpanString(e.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+                    addView(Ui.text(this@MainActivity, "$ago · ${Uri.parse(e.url).host ?: e.url}", 12f, Ui.MUTED).apply { isSingleLine = true })
+                }
+            }
+        }
+        list.adapter = adapter
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: Editable?) {
+                val q = e?.toString().orEmpty().trim().lowercase()
+                shown = if (q.isEmpty()) all else all.filter { it.title.lowercase().contains(q) || it.url.lowercase().contains(q) }
+                adapter.notifyDataSetChanged()
+            }
+        })
+        box.addView(search)
+        box.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(420)))
+        val dialog = AlertDialog.Builder(this).setTitle("History").setView(box)
+            .setPositiveButton("Close", null)
+            .setNegativeButton("Clear all") { _, _ ->
+                AlertDialog.Builder(this).setMessage("Delete all history?")
+                    .setPositiveButton("Delete") { _, _ -> QuantumApp.history.clear() }.setNegativeButton("Cancel", null).show()
+            }.show()
+        list.setOnItemClickListener { _, _, p, _ -> dialog.dismiss(); current?.load(shown[p].url) }
+        list.setOnItemLongClickListener { _, _, p, _ ->
+            val e = shown[p]
+            val opts = arrayOf("Open in new tab", "Add to playlist", "Copy link", "Delete from history")
+            AlertDialog.Builder(this).setTitle(e.title.ifBlank { e.url }.take(80)).setItems(opts) { _, w ->
+                when (w) {
+                    0 -> { dialog.dismiss(); openInNewTab(e.url, false) }
+                    1 -> addToPlaylist(e.title, e.url)
+                    2 -> copy(e.url)
+                    3 -> { QuantumApp.history.remove(e.url); shown = shown.filter { it.url != e.url }; adapter.notifyDataSetChanged() }
+                }
+            }.show()
             true
         }
-        pm.show()
+    }
+
+    private fun showPlaylists() {
+        val store = QuantumApp.playlists
+        val names = store.names()
+        val labels = names.map { "🎵  $it  (${store.items(it).size})" } + "＋  New playlist"
+        AlertDialog.Builder(this).setTitle("Playlists")
+            .setItems(labels.toTypedArray()) { _, i -> if (i == names.size) promptNewPlaylist(null) else showPlaylist(names[i]) }
+            .setPositiveButton("Close", null).show()
+    }
+
+    private fun showPlaylist(name: String) {
+        val store = QuantumApp.playlists
+        val items = store.items(name)
+        if (items.isEmpty()) {
+            AlertDialog.Builder(this).setTitle(name)
+                .setMessage("This playlist is empty. Open a video, then choose Add to playlist in the menu.")
+                .setNeutralButton("Delete playlist") { _, _ -> store.delete(name) }
+                .setPositiveButton("Close", null).show()
+            return
+        }
+        val labels = items.mapIndexed { i, e -> "${i + 1}.  ${e.title.ifBlank { e.url }}" }
+        val dialog = AlertDialog.Builder(this).setTitle("$name · ${items.size}")
+            .setItems(labels.toTypedArray()) { _, i -> startQueue(name, items, i) }
+            .setPositiveButton("▶ Play all") { _, _ -> startQueue(name, items, 0) }
+            .setNeutralButton("Delete playlist") { _, _ ->
+                AlertDialog.Builder(this).setMessage("Delete the playlist $name?")
+                    .setPositiveButton("Delete") { _, _ -> store.delete(name) }.setNegativeButton("Cancel", null).show()
+            }
+            .setNegativeButton("Close", null).show()
+        dialog.listView?.setOnItemLongClickListener { _, _, p, _ ->
+            AlertDialog.Builder(this).setMessage("Remove \"${items[p].title.take(60)}\" from $name?")
+                .setPositiveButton("Remove") { _, _ -> store.remove(name, items[p].url); dialog.dismiss(); showPlaylist(name) }
+                .setNegativeButton("Cancel", null).show()
+            true
+        }
+    }
+
+    private fun promptNewPlaylist(thenAdd: PageEntry?) {
+        val input = EditText(this).apply { hint = "Playlist name"; isSingleLine = true; setPadding(dp(20), dp(12), dp(20), dp(12)) }
+        AlertDialog.Builder(this).setTitle("New playlist").setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val n = input.text.toString().trim()
+                if (n.isEmpty()) return@setPositiveButton
+                QuantumApp.playlists.create(n)
+                if (thenAdd != null) { QuantumApp.playlists.add(n, thenAdd); toast("Added to $n") } else toast("Playlist $n created")
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun addToPlaylist(title: String, url: String) {
+        if (!url.startsWith("http")) return
+        val entry = PageEntry(title.ifBlank { url }, url)
+        val names = QuantumApp.playlists.names()
+        if (names.isEmpty()) { promptNewPlaylist(entry); return }
+        AlertDialog.Builder(this).setTitle("Add to playlist")
+            .setItems((names + "＋  New playlist").toTypedArray()) { _, i ->
+                if (i == names.size) promptNewPlaylist(entry)
+                else toast(if (QuantumApp.playlists.add(names[i], entry)) "Added to ${names[i]}" else "Already in ${names[i]}")
+            }.show()
+    }
+
+    private fun startQueue(name: String, items: List<PageEntry>, start: Int) {
+        val tab = current ?: return
+        queue = items; queueIndex = start; queueName = name; queueTab = tab
+        queueAdvancedAt = System.currentTimeMillis()
+        tab.load(items[start].url)
+        toast("Playing ${start + 1} of ${items.size} · $name")
+        queueHandler.removeCallbacks(queueTick)
+        queueHandler.postDelayed(queueTick, 3000)
+    }
+
+    private fun checkQueue() {
+        val tab = queueTab
+        if (tab == null || !tabs.contains(tab)) { stopQueue(); return }
+        if (tab !== current || System.currentTimeMillis() - queueAdvancedAt < 5000) return
+        tab.webView.evaluateJavascript(PrivacyScripts.VIDEO_ENDED) { r -> if (r.contains("1")) playNext() }
+    }
+
+    private fun playNext() {
+        if (queueIndex < 0) return
+        if (queueIndex + 1 >= queue.size) { toast("Playlist $queueName finished"); stopQueue(); return }
+        queueIndex++
+        queueAdvancedAt = System.currentTimeMillis()
+        queueTab?.load(queue[queueIndex].url)
+        toast("Playing ${queueIndex + 1} of ${queue.size} · $queueName")
+    }
+
+    private fun stopQueue() {
+        queueIndex = -1; queue = emptyList(); queueTab = null
+        queueHandler.removeCallbacks(queueTick)
+    }
+
+    private fun showYouTubeDownloadNote() {
+        AlertDialog.Builder(this).setTitle("Download video")
+            .setMessage("YouTube doesn't allow its videos to be saved from a browser, so Quantum can't download them. " +
+                "You can add YouTube videos to a playlist instead, or keep them offline in the YouTube app with YouTube Premium.")
+            .setPositiveButton("OK", null).show()
+    }
+
+    /** Downloads any file or video link the site offers directly. */
+    private fun downloadLink(u: String) {
+        val tab = current ?: return
+        val uri = Uri.parse(u)
+        if (uri.scheme != "http" && uri.scheme != "https") { toast("That isn't a web link"); return }
+        if (uri.host?.let { BrowserTab.isYouTube(it) || it == "youtu.be" } == true) { showYouTubeDownloadNote(); return }
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(u)) ?: ""
+        onDownload(tab, u, tab.webView.settings.userAgentString, "", mime)
+    }
+
+    private fun promptDownloadLink() {
+        val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+        val input = EditText(this).apply {
+            hint = "Paste a file or video link"; isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            if (clip.startsWith("http")) setText(clip)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        AlertDialog.Builder(this).setTitle("Download from a link").setView(input)
+            .setPositiveButton("Download") { _, _ -> downloadLink(input.text.toString().trim()) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showShortcutHelp() {
+        AlertDialog.Builder(this).setTitle("Search shortcuts")
+            .setMessage("Type a shortcut, a space and your words in the address bar.\nExample: yt tamil songs\n\n" + SearchShortcuts.help())
+            .setPositiveButton("OK", null).show()
     }
 
     private fun toggleBookmark(tab: BrowserTab) {

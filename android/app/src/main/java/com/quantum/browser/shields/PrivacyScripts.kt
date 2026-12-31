@@ -73,7 +73,12 @@ object PrivacyScripts {
         "ins.adsbygoogle,.adsbygoogle,[id^='google_ads_'],[id^='div-gpt-ad'],iframe[src*='doubleclick.net']," +
         "iframe[src*='googlesyndication'],.ad-banner,.ad-container,.ad-slot,.adbox,.ad-wrapper,.advertisement," +
         "[class*='sponsored-content'],.taboola,#taboola-below-article,[id^='taboola-'],.OUTBRAIN,[data-widget-id^='outbrain']," +
-        "amp-ad,amp-embed,.mgid,[id^='mgid_'],.revcontent,[aria-label='Advertisement'],.sticky-ad,.adsense" +
+        "amp-ad,amp-embed,.mgid,[id^='mgid_'],.revcontent,[aria-label='Advertisement'],.sticky-ad,.adsense," +
+        "[id^='ad-slot'],[id^='ad_slot'],[class^='ad-unit'],[class*=' ad-unit'],[data-ad-slot],[data-ad-unit],[data-adunit]," +
+        "[data-google-query-id],iframe[id^='google_ads_iframe'],iframe[src*='adservice.google'],iframe[src*='amazon-adsystem']," +
+        ".adthrive,.adthrive-ad,[class*='adthrive'],.ezoic-ad,[id^='ezoic-pub-ad'],.mediavine-ad,[id^='mv-ad'],.vm-placement," +
+        "[id^='rc-widget'],.zergnet-widget,.trc_related_container,.nativo,.teads-inread,[id^='teads'],.smart-ad,.ad-sticky," +
+        ".adhesion,.anchor-ad,#anchor-ad,.bottom-ad,.top-ad,.header-ad,.footer-ad,.sidebar-ad,.inline-ad,.in-article-ad" +
         "{display:none!important;visibility:hidden!important;height:0!important}"
 
     private const val COOKIE_BANNER_CSS =
@@ -191,6 +196,9 @@ object PrivacyScripts {
 
     /** Size of the playing video as "width x height", used to turn the phone for full screen. */
     const val VIDEO_SIZE = "(function(){ var v = document.fullscreenElement && document.fullscreenElement.tagName === 'VIDEO' ? document.fullscreenElement : (document.fullscreenElement ? document.fullscreenElement.querySelector('video') : null); if (!v) v = document.querySelector('video'); return v ? v.videoWidth + 'x' + v.videoHeight : ''; })();"
+
+    /** "1" when the page's video has played to the end, for playlists. */
+    const val VIDEO_ENDED = "(function(){ var v = document.querySelector('video'); return v && v.ended && v.duration > 0 ? '1' : '0'; })();"
 
     const val PAGE_TEXT = "(function(){ return (document.title + '\\n\\n' + (document.body ? document.body.innerText : '')).substring(0, 15000); })();"
 

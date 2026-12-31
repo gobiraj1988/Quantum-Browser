@@ -222,6 +222,14 @@ class BrowserTab(
             if (!request.isForMainFrame) return false
             val s = uri.toString()
             if (isNewTab && host.openFromHome(this@BrowserTab, s)) return true
+            // A page that sends you to an ad site by itself (no tap) is a pop-under ad: stay on the page.
+            val target = uri.host
+            val page = pageHost
+            if (target != null && page != null && !request.hasGesture() && !request.isRedirect &&
+                prefs.shieldsUp(page) && Shields.matcher.shouldBlock(target, page, prefs.adBlockMode)) {
+                blockedOnPage.incrementAndGet(); QuantumApp.stats.addBlocked(); host.onShieldsCount(this@BrowserTab)
+                return true
+            }
             // Site redirected our HTTPS upgrade back to HTTP: it has no working HTTPS, stop upgrading it.
             if (request.isRedirect && scheme == "http" && uri.host != null && uri.host == pendingUpgradeHost) {
                 pendingUpgradeHost = null
