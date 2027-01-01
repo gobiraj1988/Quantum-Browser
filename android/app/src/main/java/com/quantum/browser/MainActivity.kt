@@ -452,13 +452,13 @@ class MainActivity : Activity(), TabHost {
             val tab = BrowserTab(this, false, prefs, this)
             tabs.add(tab); tab.defer(u)
         }
-        // Like opening the YouTube app: go straight to YouTube, reusing its tab if one is open.
+        // A fresh start lands on the Quantum home screen. Saved tabs wait in the tab view and load
+        // only when opened. Anyone who wants YouTube first can turn that on in Settings.
         val youtube = if (prefs.startWithYouTube) tabs.lastOrNull { isYouTubeTab(it) } else null
         when {
             youtube != null -> switchTo(youtube)
             prefs.startWithYouTube -> openInNewTab(YOUTUBE_URL, false)
-            tabs.isEmpty() -> openInNewTab(null, false)
-            else -> switchTo(tabs.last())
+            else -> goHome()
         }
     }
 

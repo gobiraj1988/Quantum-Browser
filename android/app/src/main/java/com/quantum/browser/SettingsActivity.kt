@@ -50,7 +50,7 @@ class SettingsActivity : Activity() {
         })
         box.addView(Ui.switchRow(this, "Address bar at the bottom", "Easier to reach with one hand", prefs.addressBarBottom) { prefs.addressBarBottom = it })
         box.addView(Ui.switchRow(this, "Restore tabs on launch", null, prefs.restoreTabs) { prefs.restoreTabs = it })
-        box.addView(Ui.switchRow(this, "Open YouTube when the app starts", null, prefs.startWithYouTube) { prefs.startWithYouTube = it })
+        box.addView(Ui.switchRow(this, "Open YouTube when the app starts", "Off: the app opens on the Quantum home screen", prefs.startWithYouTube) { prefs.startWithYouTube = it })
         val voices = listOf("தமிழ் (Tamil)" to "ta-IN", "English" to "en-IN", "සිංහල (Sinhala)" to "si-LK", "العربية (Arabic)" to "ar-OM", "हिन्दी (Hindi)" to "hi-IN")
         box.addView(Ui.valueRow(this, "Voice search language", voices.firstOrNull { it.second == prefs.voiceLanguage }?.first ?: prefs.voiceLanguage) { v ->
             AlertDialog.Builder(this).setTitle("Voice search language")

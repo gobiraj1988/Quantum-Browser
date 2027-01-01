@@ -39,7 +39,9 @@ class Prefs(context: Context) {
     var clearOnExit by bool("clear_on_exit", false)
     var restoreTabs by bool("restore_tabs", true)
     /** Opens YouTube when the app starts, like opening the YouTube app. */
-    var startWithYouTube by bool("start_with_youtube", true)
+    // Off by default: the app opens on the Quantum home screen. A new key, so the old "on"
+    // saved by earlier test builds doesn't carry over.
+    var startWithYouTube by bool("start_with_youtube_v2", false)
     /** On YouTube, hides the browser bars so it looks and feels like the YouTube app. */
     var youtubeAppMode by bool("youtube_app_mode", true)
     /** Asks for the fingerprint or screen lock before showing private tabs again. */
