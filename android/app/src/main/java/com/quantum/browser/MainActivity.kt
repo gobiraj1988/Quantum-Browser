@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.app.KeyguardManager
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -14,10 +15,12 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.hardware.biometrics.BiometricPrompt
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -32,11 +35,13 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.speech.RecognizerIntent
 import android.webkit.GeolocationPermissions
 import android.webkit.MimeTypeMap
 import android.webkit.PermissionRequest
@@ -53,6 +58,7 @@ import android.widget.EditText
 import android.widget.Filter
 import android.widget.Filterable
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -67,6 +73,7 @@ import com.quantum.browser.data.SearchShortcuts
 import com.quantum.browser.shields.FilterMatcher
 import com.quantum.browser.shields.PrivacyScripts
 import com.quantum.browser.shields.Shields
+import com.quantum.browser.ui.SwipeBar
 import com.quantum.browser.ui.Ui
 import com.quantum.browser.ui.Ui.dp
 
@@ -111,6 +118,13 @@ class MainActivity : Activity(), TabHost {
     }
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+
+    /** Private tabs lock when the app goes to the background, if the phone has a screen lock. */
+    private var privateLocked = false
+    private var unlocking = false
+    /** Set while our own voice or file picker is open, so coming back from it doesn't lock private tabs. */
+    private var keepUnlocked = false
+    private lateinit var lockCover: LinearLayout
     private var pendingPermission: PermissionRequest? = null
     private var pendingGeo: Pair<String, GeolocationPermissions.Callback>? = null
 
@@ -120,6 +134,7 @@ class MainActivity : Activity(), TabHost {
         buildUi()
         setContentView(root)
         registerBack()
+        BrowserTab.clearPrivateProfile()   // nothing private survives a restart
 
         if (!handleIntent(intent)) restoreTabsOrNew()
     }
@@ -144,6 +159,14 @@ class MainActivity : Activity(), TabHost {
         placeAddressBar()
         current?.webView?.resumeTimers()
         current?.webView?.onResume()
+        keepUnlocked = false
+        updateLock()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (keepUnlocked || unlocking) return
+        if (prefs.lockPrivateTabs && tabs.any { it.isPrivate } && canLock()) { privateLocked = true; updateLock(prompt = false) }
     }
 
     override fun onDestroy() {
@@ -170,7 +193,7 @@ class MainActivity : Activity(), TabHost {
         root = Ui.vertical(this).apply { setBackgroundColor(Ui.BG) }
 
         // Top bar: site security icon · URL field · Shields button
-        topBar = LinearLayout(this).apply {
+        topBar = SwipeBar(this) { swipeTab(it) }.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), dp(6), dp(6), dp(6))
@@ -210,7 +233,8 @@ class MainActivity : Activity(), TabHost {
             setPadding(dp(10), 0, dp(10), 0)
         }
         topBar.addView(siteIcon)
-        topBar.addView(urlBar, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(2); marginEnd = dp(4) })
+        topBar.addView(urlBar, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
+        topBar.addView(Ui.iconButton(this, "🎤", "Search by voice") { startVoice() }.apply { textSize = 17f })
         topBar.addView(shieldsBtn)
         root.addView(topBar)
 
@@ -231,10 +255,27 @@ class MainActivity : Activity(), TabHost {
         // resized the WebView by 3 dp on every load, and full-height pages like YouTube Shorts
         // re-snapped and jumped while scrolling.
         stack.addView(progress, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP))
+        lockCover = Ui.vertical(this).apply {
+            gravity = Gravity.CENTER
+            setBackgroundColor(Ui.PRIVATE)
+            visibility = View.GONE
+            isClickable = true   // nothing under it can be touched while locked
+            addView(Ui.text(this@MainActivity, "🔒", 44f).apply { gravity = Gravity.CENTER })
+            addView(Ui.text(this@MainActivity, "Private tabs are locked", 18f, Ui.TEXT, bold = true).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(20))
+            })
+            addView(Ui.text(this@MainActivity, "Unlock", 16f, Color.WHITE, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = Ui.rounded(Ui.PRIVATE_ACCENT, dp(24).toFloat())
+                setPadding(dp(36), dp(12), dp(36), dp(12))
+                setOnClickListener { promptUnlock() }
+            })
+        }
+        stack.addView(lockCover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(stack, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // Bottom bar like Brave mobile: back · forward · new tab · tabs · menu
-        bottomBar = LinearLayout(this).apply {
+        bottomBar = SwipeBar(this) { swipeTab(it) }.apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Ui.BG)
             gravity = Gravity.CENTER_VERTICAL
@@ -363,6 +404,7 @@ class MainActivity : Activity(), TabHost {
     }
 
     private fun switchTo(tab: BrowserTab) {
+        current?.takeIf { it !== tab }?.captureThumb()
         current?.webView?.onPause()
         content.removeAllViews()
         content.addView(tab.webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -370,6 +412,18 @@ class MainActivity : Activity(), TabHost {
         tab.webView.onResume()
         tab.loadDeferred()
         refreshChrome()
+        updateLock()
+    }
+
+    /** Swipe on the address bar or bottom bar: +1 next tab, -1 previous tab, with a short slide. */
+    private fun swipeTab(dir: Int) {
+        val i = tabs.indexOf(current ?: return)
+        val next = tabs.getOrNull(i + dir) ?: run { toast(if (dir > 0) "This is the last tab" else "This is the first tab"); return }
+        switchTo(next)
+        content.translationX = dir * content.width * 0.25f
+        content.alpha = 0.4f
+        content.animate().translationX(0f).alpha(1f).setDuration(220).start()
+        toast("Tab ${i + dir + 1} of ${tabs.size}")
     }
 
     private fun closeTab(tab: BrowserTab) {
@@ -378,7 +432,11 @@ class MainActivity : Activity(), TabHost {
         content.removeView(tab.webView)
         val wasPrivate = tab.isPrivate
         tab.destroy()
-        if (wasPrivate && tabs.none { it.isPrivate }) Toast.makeText(this, "Private session closed", Toast.LENGTH_SHORT).show()
+        if (wasPrivate && tabs.none { it.isPrivate }) {
+            Toast.makeText(this, "Private session closed", Toast.LENGTH_SHORT).show()
+            privateLocked = false
+            content.postDelayed({ if (tabs.none { it.isPrivate }) BrowserTab.clearPrivateProfile() }, 800)
+        }
         if (tabs.isEmpty()) { current = null; openInNewTab(null, false); return }
         if (current === tab) switchTo(tabs[(idx - 1).coerceAtLeast(0)]) else refreshChrome()
     }
@@ -464,40 +522,83 @@ class MainActivity : Activity(), TabHost {
         }
     }
 
+    /** Tabs as picture cards, two to a row. Private tabs show no picture, and nothing while locked. */
     private fun showTabSwitcher() {
-        val list = ListView(this)
-        var dialog: AlertDialog? = null
-        val adapter = object : BaseAdapter() {
-            override fun getCount() = tabs.size
-            override fun getItem(p: Int) = tabs[p]
-            override fun getItemId(p: Int) = tabs[p].id
-            override fun getView(p: Int, convertView: View?, parent: ViewGroup?): View {
-                val t = tabs[p]
-                val row = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(14), dp(8), dp(4), dp(8))
-                    if (t === current) background = Ui.rounded(if (t.isPrivate) Ui.PRIVATE else Ui.SURFACE_2, dp(10).toFloat())
+        current?.captureThumb()
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val page = Ui.vertical(this).apply { setBackgroundColor(Ui.BG); setPadding(dp(12), dp(20), dp(12), dp(12)) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val title = Ui.text(this, "", 20f, Ui.TEXT, bold = true)
+        header.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        header.addView(Ui.iconButton(this, "✕", "Close tab view") { dialog.dismiss() })
+        page.addView(header)
+        val grid = GridLayout(this).apply { columnCount = 2 }
+        fun render() {
+            title.text = if (tabs.size == 1) "1 tab" else "${tabs.size} tabs"
+            grid.removeAllViews()
+            tabs.forEach { t ->
+                val locked = t.isPrivate && privateLocked
+                val card = Ui.vertical(this).apply {
+                    setPadding(dp(6), dp(6), dp(6), dp(8))
+                    background = Ui.rounded(
+                        if (t === current) (if (t.isPrivate) Ui.PRIVATE_ACCENT else Ui.ACCENT) else if (t.isPrivate) Ui.PRIVATE else Ui.SURFACE,
+                        dp(18).toFloat())
+                    setOnClickListener { switchTo(t); dialog.dismiss() }
                 }
-                val labels = Ui.vertical(this@MainActivity)
-                labels.addView(Ui.text(this@MainActivity, (if (t.isPrivate) "🕶 " else "") + t.title, 15f).apply { isSingleLine = true })
-                labels.addView(Ui.text(this@MainActivity, t.displayUrl.ifEmpty { "New tab" }, 12f, Ui.MUTED).apply { isSingleLine = true })
-                row.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                row.addView(Ui.iconButton(this@MainActivity, "✕", "Close tab") {
-                    closeTab(t); notifyDataSetChanged()
-                    if (tabs.size <= 1) dialog?.dismiss()
+                val pic = FrameLayout(this).apply { background = Ui.rounded(Ui.SURFACE_2, dp(12).toFloat()); clipToOutline = true }
+                val bmp = t.thumb
+                if (bmp != null && !t.isPrivate) {
+                    pic.addView(ImageView(this).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.CENTER_CROP },
+                        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                } else {
+                    val glyph = when { locked -> "🔒"; t.isPrivate -> "🕶"; t.isNewTab -> "⌂"; else -> (Uri.parse(t.url).host ?: "?").removePrefix("www.").take(1).uppercase() }
+                    pic.addView(Ui.text(this, glyph, 34f, Ui.MUTED).apply { gravity = Gravity.CENTER },
+                        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                }
+                pic.addView(Ui.text(this, "✕", 14f, Color.WHITE, bold = true).apply {
+                    gravity = Gravity.CENTER; contentDescription = "Close tab"
+                    background = Ui.rounded(Color.argb(150, 0, 0, 0), dp(14).toFloat())
+                    setOnClickListener {
+                        closeTab(t)
+                        if (tabs.size <= 1 && tabs.firstOrNull()?.isNewTab == true) dialog.dismiss() else render()
+                    }
+                }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.END or Gravity.TOP).apply { setMargins(0, dp(6), dp(6), 0) })
+                card.addView(pic, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(190)))
+                val label = when { locked -> "Private tab"; t.isPrivate -> "🕶 " + t.title; else -> t.title }
+                card.addView(Ui.text(this, label, 13f, Ui.TEXT).apply { isSingleLine = true; setPadding(dp(4), dp(8), dp(4), 0) })
+                grid.addView(card, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply {
+                    width = 0; setMargins(dp(6), dp(6), dp(6), dp(6))
                 })
-                return row
             }
         }
-        list.adapter = adapter
-        list.setOnItemClickListener { _, _, p, _ -> switchTo(tabs[p]); dialog?.dismiss() }
-        dialog = AlertDialog.Builder(this)
-            .setTitle("${tabs.size} tabs")
-            .setView(list)
-            .setPositiveButton("New tab") { _, _ -> openInNewTab(null, false) }
-            .setNeutralButton("Private tab") { _, _ -> openInNewTab(null, true) }
-            .setNegativeButton("Close all") { _, _ -> tabs.toList().forEach { closeTab(it) } }
-            .show()
+        render()
+        page.addView(ScrollView(this).apply { addView(grid) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
+        listOf(
+            Triple("＋ New tab", Ui.ACCENT) { dialog.dismiss(); openInNewTab(null, false) },
+            Triple("🕶 Private", Ui.PRIVATE_ACCENT) { dialog.dismiss(); openInNewTab(null, true) },
+            Triple("Close all", Ui.SURFACE_2) {
+                AlertDialog.Builder(this).setMessage("Close all ${tabs.size} tabs?")
+                    .setPositiveButton("Close all") { _, _ -> dialog.dismiss(); tabs.toList().forEach { closeTab(it) } }
+                    .setNegativeButton("Cancel", null).show()
+            },
+        ).forEach { (label, color, act) ->
+            actions.addView(Ui.text(this, label, 14f, Color.WHITE, bold = true).apply {
+                gravity = Gravity.CENTER; background = Ui.rounded(color, dp(22).toFloat())
+                setPadding(0, dp(12), 0, dp(12)); setOnClickListener { act() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        }
+        page.addView(actions)
+        dialog.setContentView(page)
+        dialog.window?.let { w ->
+            w.decorView.setOnApplyWindowInsetsListener { v, insets ->
+                @Suppress("DEPRECATION")
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                insets
+            }
+            if (tabs.any { it.isPrivate }) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        dialog.show()
     }
 
     // ── Navigation ───────────────────────────────────────────────────────────────────────────
@@ -534,6 +635,9 @@ class MainActivity : Activity(), TabHost {
         fwdBtn.alpha = if (tab.webView.canGoForward()) 1f else 0.35f
         onShieldsCount(tab)
         applyChromeMode()
+        // Private pages stay out of screenshots and the recent-apps preview.
+        if (private) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     // ── TabHost callbacks ────────────────────────────────────────────────────────────────────
@@ -636,6 +740,7 @@ class MainActivity : Activity(), TabHost {
         fileCallback?.onReceiveValue(null)
         fileCallback = callback
         return try {
+            keepUnlocked = true
             startActivityForResult(params.createIntent(), REQ_FILE); true
         } catch (e: ActivityNotFoundException) {
             fileCallback = null; false
@@ -647,6 +752,9 @@ class MainActivity : Activity(), TabHost {
         if (requestCode == REQ_FILE) {
             fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
             fileCallback = null
+        } else if (requestCode == REQ_VOICE) {
+            val said = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (resultCode == RESULT_OK && !said.isNullOrEmpty()) { urlBar.setText(said, false); navigate(said) }
         } else super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -733,6 +841,7 @@ class MainActivity : Activity(), TabHost {
                 "bookmarks" -> showPageList("Bookmarks", QuantumApp.bookmarks)
                 "downloads" -> runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
                 "shortcuts" -> showShortcutHelp()
+                "voice" -> startVoice()
             }
             return true
         }
@@ -862,28 +971,36 @@ class MainActivity : Activity(), TabHost {
                 isSingleLine = true; setPadding(dp(6), dp(2), dp(6), dp(10))
             })
         }
+        // The six used most come first; everything else is one tap away under More.
+        val mainLabels = setOf("Next in playlist", "Home", "New tab", "Private tab", "History", "Playlists", "Download video")
         val grid = GridLayout(this).apply { columnCount = 4 }
-        actions.forEach { a ->
-            val cell = Ui.vertical(this).apply {
+        fun cell(icon: String, label: String, enabled: Boolean, onTap: () -> Unit): View {
+            val c = Ui.vertical(this).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(dp(2), dp(8), dp(2), dp(6))
-                isEnabled = a.enabled
-                alpha = if (a.enabled) 1f else 0.35f
-                background = Ui.rounded(Color.TRANSPARENT, dp(14).toFloat())
-                contentDescription = a.label
-                setOnClickListener { if (a.enabled) { dialog.dismiss(); a.run() } }
+                isEnabled = enabled
+                alpha = if (enabled) 1f else 0.35f
+                contentDescription = label
+                setOnClickListener { if (enabled) onTap() }
             }
-            cell.addView(TextView(this).apply {
-                text = a.icon; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-                background = Ui.rounded(Color.argb(60, 124, 92, 255), dp(24).toFloat())
+            c.addView(TextView(this).apply {
+                text = icon; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(Color.argb(90, 124, 92, 255), Color.argb(50, 34, 211, 238))).apply { cornerRadius = dp(24).toFloat() }
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
-            cell.addView(Ui.text(this, a.label, 11f, Ui.TEXT).apply {
-                gravity = Gravity.CENTER; maxLines = 2; setPadding(0, dp(6), 0, 0)
-            })
-            grid.addView(cell, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply {
-                width = 0
-            })
+            c.addView(Ui.text(this, label, 11f, Ui.TEXT).apply { gravity = Gravity.CENTER; maxLines = 2; setPadding(0, dp(6), 0, 0) })
+            return c
         }
+        fun fill(all: Boolean) {
+            grid.removeAllViews()
+            val shown = if (all) actions.sortedBy { if (it.label in mainLabels) 0 else 1 } else actions.filter { it.label in mainLabels }
+            val cells = shown.map { a -> cell(a.icon, a.label, a.enabled) { dialog.dismiss(); a.run() } }.toMutableList()
+            if (!all) cells += cell("⋯", "More", true) { fill(true) }
+            cells.forEach { v ->
+                grid.addView(v, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
+            }
+        }
+        fill(false)
         sheet.addView(ScrollView(this).apply { addView(grid) })
         dialog.setContentView(sheet)
         dialog.window?.apply {
@@ -1084,6 +1201,59 @@ class MainActivity : Activity(), TabHost {
             .setPositiveButton("OK", null).show()
     }
 
+    // ── Voice search and private-tab lock ───────────────────────────────────────────────────
+    /** Opens the phone's speech input in Tamil (or the language set in Settings) and searches what was said. */
+    @Suppress("DEPRECATION")
+    private fun startVoice() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, prefs.voiceLanguage)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, prefs.voiceLanguage)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, if (prefs.voiceLanguage.startsWith("ta")) "பேசுங்கள்…" else "Speak now…")
+        }
+        try {
+            keepUnlocked = true
+            startActivityForResult(i, REQ_VOICE)
+        } catch (e: ActivityNotFoundException) {
+            AlertDialog.Builder(this).setTitle("Voice search")
+                .setMessage("This phone has no voice typing app. Turn on Google voice typing (part of the Google app), then try again.")
+                .setPositiveButton("OK", null).show()
+        }
+    }
+
+    private fun canLock(): Boolean = (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
+
+    /** Covers a locked private tab and, when [prompt] is set, asks for the fingerprint or screen lock. */
+    private fun updateLock(prompt: Boolean = true) {
+        val show = privateLocked && current?.isPrivate == true
+        lockCover.visibility = if (show) View.VISIBLE else View.GONE
+        if (show && prompt) promptUnlock()
+    }
+
+    private fun promptUnlock() {
+        if (unlocking) return
+        if (!canLock()) { privateLocked = false; updateLock(); return }
+        unlocking = true
+        val b = BiometricPrompt.Builder(this)
+            .setTitle("Unlock private tabs")
+            .setSubtitle("Use your fingerprint, face or screen lock")
+        if (Build.VERSION.SDK_INT >= 30) {
+            b.setAllowedAuthenticators(
+                android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        } else {
+            @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+        }
+        b.build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                unlocking = false; privateLocked = false; updateLock()
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                unlocking = false   // stays locked; the Unlock button asks again
+            }
+        })
+    }
+
     private fun toggleBookmark(tab: BrowserTab) {
         if (QuantumApp.bookmarks.contains(tab.url)) {
             QuantumApp.bookmarks.remove(tab.url); toast("Bookmark removed")
@@ -1181,6 +1351,7 @@ class MainActivity : Activity(), TabHost {
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()
         tabs.forEach { it.webView.clearCache(true); it.webView.clearHistory(); it.webView.clearFormData() }
+        BrowserTab.clearPrivateProfile()
         if (!silent) toast("Browsing data cleared")
     }
 
@@ -1239,6 +1410,7 @@ class MainActivity : Activity(), TabHost {
         private const val REQ_FILE = 101
         private const val REQ_MEDIA = 102
         private const val REQ_GEO = 103
+        private const val REQ_VOICE = 104
         private const val YOUTUBE_URL = "https://m.youtube.com/"
         private val YOUTUBE_BG = Color.rgb(15, 15, 15)
     }

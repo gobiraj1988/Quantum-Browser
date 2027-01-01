@@ -67,9 +67,13 @@ object NewTabPage {
                 "<a href='${esc(e.url)}'><b>${esc(e.title.ifBlank { e.url }.take(70))}</b><i>${esc(host)}</i></a>"
             } + "</div>"
         }
-        val note = if (private)
-            "<div class='priv'><b>Private tab</b> · pages you visit here aren't saved to history, cache or form data. Shields stay up. On Android, cookies are shared with normal tabs.</div>"
-        else
+        val note = if (private) {
+            val cookies = if (BrowserTab.privateProfileSupported)
+                "Cookies and site data are kept apart from normal tabs and wiped when you close the last private tab."
+            else
+                "On this phone, cookies are shared with normal tabs. Updating Android System WebView keeps them apart."
+            "<div class='priv glass'><b>🕶 Private tab</b><br>Pages here aren't saved to history, cache or form data. Shields stay up. $cookies</div>"
+        } else
             "<div class='chips'><span>🛡 ${stats.blocked} blocked</span><span>${formatBytes(stats.bytesSaved)} saved</span>" +
                 "<span>${formatSeconds(stats.secondsSaved)} faster</span></div>"
         return """<!doctype html><html><head><meta charset='utf-8'>
@@ -78,60 +82,77 @@ object NewTabPage {
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;min-height:100%}
-body{font-family:'Google Sans',Roboto,sans-serif;color:#eeecff;padding:44px 20px 28px;min-height:100vh;
- background:radial-gradient(120% 60% at 50% 0%,${glow}38,transparent 60%),linear-gradient(180deg,#120e2e,#0b0920 70%,#07061a)}
+body{font-family:'Google Sans',Roboto,sans-serif;color:#eeecff;padding:40px 18px 28px;min-height:100vh;overflow-x:hidden;
+ background:linear-gradient(180deg,#120e2e,#0b0920 70%,#07061a)}
 #sky{position:fixed;left:0;top:0;width:100%;height:100%;z-index:-1;pointer-events:none}
-.clock{text-align:center;font-size:76px;font-weight:800;letter-spacing:-2px;line-height:1;
- background:linear-gradient(90deg,#8b5cf6,#60a5fa 55%,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
+.orb{position:fixed;border-radius:50%;z-index:-2;pointer-events:none;will-change:transform}
+.o1{width:120vw;height:120vw;left:-45vw;top:-55vw;background:radial-gradient(circle,${glow}55 0%,transparent 62%);animation:drift1 18s ease-in-out infinite alternate}
+.o2{width:100vw;height:100vw;right:-50vw;top:30vh;background:radial-gradient(circle,#22d3ee30 0%,transparent 62%);animation:drift2 22s ease-in-out infinite alternate}
+.o3{width:90vw;height:90vw;left:-30vw;bottom:-40vw;background:radial-gradient(circle,#c026d328 0%,transparent 62%);animation:drift1 26s ease-in-out infinite alternate-reverse}
+@keyframes drift1{from{transform:translate(0,0) scale(1)}to{transform:translate(14vw,8vh) scale(1.15)}}
+@keyframes drift2{from{transform:translate(0,0) scale(1.1)}to{transform:translate(-16vw,-6vh) scale(.95)}}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes shine{from{background-position:0% 50%}to{background-position:200% 50%}}
+.in{opacity:0;animation:rise .6s cubic-bezier(.2,.8,.2,1) forwards}
+.d1{animation-delay:.05s}.d2{animation-delay:.12s}.d3{animation-delay:.2s}.d4{animation-delay:.28s}.d5{animation-delay:.36s}.d6{animation-delay:.44s}
+.glass{background:linear-gradient(145deg,#ffffff14,#ffffff06);border:1px solid #ffffff1f;border-radius:24px;
+ box-shadow:0 10px 30px #0006,inset 0 1px 0 #ffffff22}
+.blur{-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.clock{text-align:center;font-size:78px;font-weight:800;letter-spacing:-2px;line-height:1;
+ background:linear-gradient(90deg,#8b5cf6,#60a5fa,#22d3ee,#8b5cf6);background-size:200% 100%;animation:shine 8s linear infinite;
+ -webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 18px ${glow}55)}
 .date{text-align:center;color:#c9c5ef;font-size:15px;margin-top:10px;letter-spacing:.3px}
-.hello{text-align:center;font-size:18px;margin-top:12px;color:#e6e3ff}
-.logo{text-align:center;margin:30px 0 4px;font-size:34px;font-weight:800;letter-spacing:8px;
+.hello{text-align:center;font-size:18px;margin-top:10px;color:#e6e3ff}
+.logo{text-align:center;margin:26px 0 4px;font-size:32px;font-weight:800;letter-spacing:8px;
  background:linear-gradient(90deg,#8b5cf6,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{text-align:center;font-size:11px;letter-spacing:7px;color:#8f8bc0;margin-bottom:26px}
-form{display:flex;align-items:center;background:#ffffff0d;border:1px solid #6d63c455;border-radius:30px;
- box-shadow:0 0 24px ${glow}22;margin-bottom:14px}
-input{flex:1;min-width:0;background:transparent;border:0;outline:none;color:#fff;font-size:16px;padding:16px 22px}
+.sub{text-align:center;font-size:11px;letter-spacing:7px;color:#8f8bc0;margin-bottom:22px}
+form{display:flex;align-items:center;padding:5px;margin-bottom:14px;border-radius:32px;box-shadow:0 0 30px ${glow}33,0 10px 30px #0006}
+input{flex:1;min-width:0;background:transparent;border:0;outline:none;color:#fff;font-size:16px;padding:12px 16px}
 input::placeholder{color:#a7a3d6}
-button{background:linear-gradient(135deg,#8b5cf6,#22d3ee);border:0;color:#fff;width:42px;height:42px;border-radius:50%;
- margin-right:6px;font-size:18px;flex:none}
-.chips{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:26px}
+.mic,button{flex:none;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+ border:0;color:#fff;font-size:19px;text-decoration:none}
+.mic{background:#ffffff14;margin-right:6px}
+button{background:linear-gradient(135deg,#8b5cf6,#22d3ee)}
+.chips{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:22px}
 .chips span{font-size:11px;color:#b9b5e6;background:#ffffff0a;border:1px solid #ffffff12;padding:5px 10px;border-radius:20px}
-.priv{background:#c026d31f;border:1px solid #c026d366;border-radius:16px;padding:12px 14px;font-size:13px;line-height:1.5;margin-bottom:24px}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 10px}
+.priv{padding:14px 16px;font-size:13px;line-height:1.55;margin-bottom:22px;border-color:#c026d366}
+.dock{padding:18px 12px 14px;margin-bottom:6px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 8px}
 .tile{display:flex;flex-direction:column;align-items:center;text-decoration:none;color:#dcd9f7}
-.ic{width:62px;height:62px;border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:24px;
- font-weight:800;color:#fff;box-shadow:0 6px 18px #0008,inset 0 1px 0 #ffffff33;transition:transform .12s}
-.tile:active .ic{transform:scale(.92)}
+.ic{width:58px;height:58px;border-radius:19px;display:flex;align-items:center;justify-content:center;font-size:22px;
+ font-weight:800;color:#fff;box-shadow:0 8px 18px #0009,inset 0 1px 0 #ffffff40;transition:transform .15s}
+.tile:active .ic{transform:scale(.9)}
 .lb{font-size:12px;margin-top:8px;max-width:76px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.sec{margin:28px 2px 12px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#8f8bc0}
-.acts{display:flex;gap:8px;margin:0 0 24px}
-.acts a{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;color:#cfcaf7;font-size:11px;
- padding:10px 0;border-radius:16px;background:#ffffff0a;border:1px solid #ffffff12}
-.acts a span{font-size:18px}
-.recent a{display:flex;flex-direction:column;text-decoration:none;padding:10px 14px;margin-bottom:8px;border-radius:14px;
- background:#ffffff08;border:1px solid #ffffff10}
+.sec{margin:26px 4px 12px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#8f8bc0}
+.acts{display:flex;gap:8px;margin:0 0 16px}
+.acts a{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;text-decoration:none;color:#cfcaf7;font-size:11px;
+ padding:12px 0;border-radius:18px;background:linear-gradient(145deg,#ffffff12,#ffffff05);border:1px solid #ffffff1a;transition:transform .15s}
+.acts a:active{transform:scale(.94)}
+.acts a span{font-size:19px}
+.recent a{display:flex;flex-direction:column;text-decoration:none;padding:12px 16px;margin-bottom:8px;border-radius:18px;
+ background:linear-gradient(145deg,#ffffff10,#ffffff04);border:1px solid #ffffff14}
 .recent b{color:#eeecff;font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.recent i{color:#8f8bc0;font-size:11px;font-style:normal;margin-top:2px}
+.recent i{color:#8f8bc0;font-size:11px;font-style:normal;margin-top:3px}
 .tip{display:block;margin-top:22px;text-align:center;font-size:12px;color:#9b97c4;text-decoration:none}
 .tip b{color:#22d3ee}
-.foot{margin-top:34px;text-align:center;font-size:11px;color:#7d79ad}
+.foot{margin-top:30px;text-align:center;font-size:11px;color:#7d79ad}
+@media (prefers-reduced-motion:reduce){.orb,.clock{animation:none}.in{animation:none;opacity:1}}
 </style></head><body>
+<div class='orb o1'></div><div class='orb o2'></div><div class='orb o3'></div>
 <canvas id='sky'></canvas>
-<div class='clock' id='clock'>--:--</div>
-<div class='date' id='date'></div>
-<div class='hello' id='hello'></div>
-<div class='logo'>QUANTUM</div>
-<div class='sub'>PRIVATE BROWSER</div>
-<form action='${esc(engine.url)}' method='get'>
+<div class='in d1'><div class='clock' id='clock'>--:--</div><div class='date' id='date'></div><div class='hello' id='hello'></div></div>
+<div class='in d2'><div class='logo'>QUANTUM</div><div class='sub'>PRIVATE BROWSER</div></div>
+<form class='glass blur in d3' action='${esc(engine.url)}' method='get'>
  <input name='${engine.param}' placeholder='Search ${esc(engine.label)} or type a link' autocomplete='off' enterkeyhint='go'>
+ <a class='mic' href='quantum://voice' aria-label='Search by voice'>🎤</a>
  <button aria-label='Search'>⌕</button></form>
-$note
-$actions
-<div class='grid'>$tiles</div>
-$recent
+<div class='in d3'>$note</div>
+<div class='in d4'>$actions</div>
+<div class='glass blur dock in d5'><div class='grid'>$tiles</div></div>
+<div class='in d6'>$recent
 $bookmarkHtml
-<a class='tip' href='quantum://shortcuts'>Tip: type <b>yt</b> and your words to search YouTube · more shortcuts</a>
-<div class='foot'>Shields on · ${Shields.ruleCount} filter rules · ${stats.httpsUpgrades} HTTPS upgrades</div>
+<a class='tip' href='quantum://shortcuts'>Tip: tap 🎤 and speak in Tamil, or type <b>yt</b> and your words to search YouTube</a>
+<div class='foot'>Shields on · ${Shields.ruleCount} filter rules · ${stats.httpsUpgrades} HTTPS upgrades</div></div>
 <script>
 (function(){
   function pad(n){ return (n < 10 ? '0' : '') + n; }

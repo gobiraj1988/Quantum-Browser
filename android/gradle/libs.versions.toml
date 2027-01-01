@@ -3,9 +3,11 @@
 agp = "8.11.1"
 kotlin = "2.2.0"
 junit = "4.13.2"
+webkit = "1.12.1"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

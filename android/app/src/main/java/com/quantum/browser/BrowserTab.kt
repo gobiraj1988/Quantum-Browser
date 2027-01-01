@@ -22,6 +22,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.net.http.SslError
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.quantum.browser.data.Prefs
 import com.quantum.browser.shields.FilterMatcher
 import com.quantum.browser.shields.PrivacyScripts
@@ -60,6 +63,32 @@ class BrowserTab(
 ) {
     val id: Long = nextId.incrementAndGet().toLong()
     val webView = WebView(context)
+
+    init {
+        // Private tabs get their own cookie jar and site storage where this phone's WebView can do it.
+        // This has to happen before the WebView is used for anything else.
+        if (isPrivate && privateProfileSupported) runCatching {
+            ProfileStore.getInstance().getOrCreateProfile(PRIVATE_PROFILE)
+            WebViewCompat.setProfile(webView, PRIVATE_PROFILE)
+        }
+    }
+
+    /** Small picture of the page for the tab view. Private tabs never keep one. */
+    var thumb: Bitmap? = null; private set
+
+    fun captureThumb() {
+        if (isPrivate || webView.width == 0 || webView.height == 0) { thumb = null; return }
+        runCatching {
+            val scale = 0.3f
+            val bmp = Bitmap.createBitmap((webView.width * scale).toInt().coerceAtLeast(1),
+                (webView.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.RGB_565)
+            val c = android.graphics.Canvas(bmp)
+            c.scale(scale, scale)
+            c.translate(-webView.scrollX.toFloat(), -webView.scrollY.toFloat())
+            webView.draw(c)
+            thumb = bmp
+        }
+    }
 
     var title: String = "New tab"; private set
     var url: String = NEWTAB_URL; private set
@@ -320,6 +349,24 @@ class BrowserTab(
         const val NEWTAB_URL = "quantum://newtab/"
         const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
         private val nextId = AtomicInteger(0)
+
+        /** WebView profile used by private tabs: separate cookies and site storage from normal tabs. */
+        const val PRIVATE_PROFILE = "quantum_private"
+
+        /** True when this phone's WebView can keep private tabs' cookies apart (Android System WebView 123 or newer). */
+        val privateProfileSupported: Boolean by lazy {
+            runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)
+        }
+
+        /** Wipes the private tabs' cookies and storage, and removes the profile when no tab uses it. */
+        fun clearPrivateProfile() {
+            if (!privateProfileSupported) return
+            runCatching {
+                val store = ProfileStore.getInstance()
+                store.getProfile(PRIVATE_PROFILE)?.let { it.cookieManager.removeAllCookies(null); it.webStorage.deleteAllData() }
+                store.deleteProfile(PRIVATE_PROFILE)
+            }
+        }
 
         /** Hosts whose HTTPS upgrade failed this session. */
         val httpFallbackHosts: MutableSet<String> = Collections.synchronizedSet(HashSet())

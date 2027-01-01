@@ -67,6 +67,8 @@ kotlin {
 }
 
 dependencies {
-    // The app uses only the Android framework + Kotlin stdlib: tiny APK, fast cold start.
+    // The app uses the Android framework + Kotlin stdlib, plus androidx.webkit only for the
+    // separate cookie jar (WebView profiles) that private tabs use where the phone supports it.
+    implementation(libs.androidx.webkit)
     testImplementation(libs.junit)
 }

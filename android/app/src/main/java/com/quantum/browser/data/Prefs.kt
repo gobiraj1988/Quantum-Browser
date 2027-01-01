@@ -42,6 +42,13 @@ class Prefs(context: Context) {
     var startWithYouTube by bool("start_with_youtube", true)
     /** On YouTube, hides the browser bars so it looks and feels like the YouTube app. */
     var youtubeAppMode by bool("youtube_app_mode", true)
+    /** Asks for the fingerprint or screen lock before showing private tabs again. */
+    var lockPrivateTabs by bool("lock_private_tabs", true)
+
+    /** Language for voice search, as a speech locale such as ta-IN or en-IN. */
+    var voiceLanguage: String
+        get() = sp.getString("voice_language", "ta-IN") ?: "ta-IN"
+        set(v) = sp.edit().putString("voice_language", v).apply()
     var addressBarBottom by bool("address_bar_bottom", true)
     var sendGpc by bool("gpc", true)
     var aiApiKey by string("ai_key", "")

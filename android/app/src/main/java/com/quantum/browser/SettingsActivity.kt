@@ -51,6 +51,14 @@ class SettingsActivity : Activity() {
         box.addView(Ui.switchRow(this, "Address bar at the bottom", "Easier to reach with one hand", prefs.addressBarBottom) { prefs.addressBarBottom = it })
         box.addView(Ui.switchRow(this, "Restore tabs on launch", null, prefs.restoreTabs) { prefs.restoreTabs = it })
         box.addView(Ui.switchRow(this, "Open YouTube when the app starts", null, prefs.startWithYouTube) { prefs.startWithYouTube = it })
+        val voices = listOf("தமிழ் (Tamil)" to "ta-IN", "English" to "en-IN", "සිංහල (Sinhala)" to "si-LK", "العربية (Arabic)" to "ar-OM", "हिन्दी (Hindi)" to "hi-IN")
+        box.addView(Ui.valueRow(this, "Voice search language", voices.firstOrNull { it.second == prefs.voiceLanguage }?.first ?: prefs.voiceLanguage) { v ->
+            AlertDialog.Builder(this).setTitle("Voice search language")
+                .setSingleChoiceItems(voices.map { it.first }.toTypedArray(), voices.indexOfFirst { it.second == prefs.voiceLanguage }) { d, i ->
+                    prefs.voiceLanguage = voices[i].second; v.text = voices[i].first; d.dismiss()
+                }.show()
+        })
+        box.addView(Ui.switchRow(this, "Lock private tabs", "Ask for fingerprint or screen lock when you come back to the app", prefs.lockPrivateTabs) { prefs.lockPrivateTabs = it })
         box.addView(Ui.switchRow(this, "YouTube app look", "Hides the browser bars on YouTube. Tap the side button for home", prefs.youtubeAppMode) { prefs.youtubeAppMode = it })
         box.addView(Ui.switchRow(this, "Request desktop sites by default", null, prefs.desktopModeDefault) { prefs.desktopModeDefault = it })
         box.addView(Ui.switchRow(this, "Night mode for web pages", "Darkens sites that have no dark theme", prefs.nightMode) { prefs.nightMode = it })
