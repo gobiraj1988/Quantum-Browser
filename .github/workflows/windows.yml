@@ -1,0 +1,121 @@
+name: Windows
+
+on:
+  push:
+    branches: ["claude/windows-installer", master]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+    working-directory: windows
+
+jobs:
+  build:
+    # A pull request from this repository already ran on its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: Build the installer
+        run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Install it
+        id: install
+        run: |
+          $setup = (Get-ChildItem dist\*Setup*.exe).FullName
+          Get-FileHash $setup -Algorithm SHA256 | Format-List
+          "{0:N1} MB" -f ((Get-Item $setup).Length / 1MB)
+          Start-Process $setup -ArgumentList '/S','/currentuser' -Wait
+          $app = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like 'Quantum Browser*'
+          $app | Format-List DisplayName, DisplayVersion, InstallLocation, UninstallString, DisplayIcon
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Quantum Browser.exe' | Select-Object -First 1
+          $start = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'Quantum Browser.lnk'
+          $desk = Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter 'Quantum Browser.lnk'
+          $reg = Get-ItemPropertyValue HKCU:\Software\RegisteredApplications -Name 'Quantum Browser'
+          if (-not $app -or -not $exe -or -not $start -or -not $desk -or -not $reg) { throw "missing: app=$app exe=$exe start=$start desktop=$desk browser=$reg" }
+          "ok    installed at $($exe.FullName), Start menu, desktop and browser entry are there"
+          "exe=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+      - name: Add a VPN profile, as an office would
+        run: Add-VpnConnection -Name 'Test Office' -ServerAddress 'vpn.example.test' -TunnelType Ikev2 -Force
+      - name: App test on the installed program
+        run: node test/e2e/run.js "${{ steps.install.outputs.exe }}"
+        env:
+          SHOTS: ${{ github.workspace }}\shots
+          VPN_PROFILE: Test Office
+      - name: Look at real sites
+        continue-on-error: true
+        run: node test/e2e/online.js "${{ steps.install.outputs.exe }}"
+        env:
+          SHOTS: ${{ github.workspace }}\shots
+      - name: Install over it, then uninstall
+        run: |
+          $setup = (Get-ChildItem dist\*Setup*.exe).FullName
+          Start-Process $setup -ArgumentList '/S','/currentuser' -Wait
+          $exe = '${{ steps.install.outputs.exe }}'
+          if (-not (Test-Path $exe)) { throw 'the second install lost the program' }
+          $un = Get-ChildItem (Split-Path $exe) -Filter 'Uninstall*.exe'
+          Start-Process $un.FullName -ArgumentList '/S','/currentuser' -Wait
+          for ($i = 0; $i -lt 40 -and (Test-Path $exe); $i++) { Start-Sleep -Milliseconds 500 }
+          Start-Sleep 2
+          $left = @()
+          if (Test-Path $exe) { $left += 'program' }
+          if (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'Quantum Browser.lnk') { $left += 'Start menu' }
+          if (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like 'Quantum Browser*') { $left += 'app list' }
+          if (Test-Path HKCU:\Software\Clients\StartMenuInternet\QuantumBrowser) { $left += 'browser entry' }
+          if ($left) { throw "left behind: $($left -join ', ')" }
+          "ok    uninstalled, nothing left behind"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quantum-browser-windows-setup
+          path: windows/dist/*Setup*.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: shots/
+
+  # Keeps the tested installer, with the screenshots, in a draft release. Only people who can edit this
+  # repository see a draft; publishing it is a person's choice.
+  draft:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - run: |
+          tag="windows-v$(jq -r .version windows/package.json)"
+          (cd out/windows-screenshots && zip -qr ../screenshots.zip .)
+          gh release view "$tag" --json isDraft --jq .isDraft > state.txt 2>/dev/null || true
+          if [ "$(cat state.txt)" = "false" ]; then echo "$tag is published already"; exit 0; fi
+          [ -s state.txt ] || gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Quantum Browser for Windows ${tag#windows-v}" --notes "Built and tested from $GITHUB_SHA"
+          gh release upload "$tag" out/quantum-browser-windows-setup/*.exe out/screenshots.zip --clobber
+          sha256sum out/quantum-browser-windows-setup/*.exe
