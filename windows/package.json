@@ -1,0 +1,83 @@
+{
+  "name": "quantum-browser",
+  "productName": "Quantum Browser",
+  "version": "1.0.0",
+  "description": "Quantum Browser for Windows: a private browser with Shields, playlists and a fast downloader",
+  "author": "gobiraj1988",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/unit/*.test.js\"",
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "test:app": "node test/e2e/run.js"
+  },
+  "dependencies": {
+    "@ghostery/adblocker": "2.20.7",
+    "koffi": "3.6.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  },
+  "build": {
+    "appId": "com.quantum.browser.windows",
+    "productName": "Quantum Browser",
+    "copyright": "gobiraj1988",
+    "directories": {
+      "output": "dist",
+      "buildResources": "resources"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!node_modules/@ghostery/**/dist/esm/**",
+      "!node_modules/@ghostery/adblocker/dist/*.umd*",
+      "!**/*.map",
+      "!**/*.d.ts"
+    ],
+    "npmRebuild": false,
+    "electronLanguages": [
+      "en-US",
+      "en-GB",
+      "ta",
+      "ar",
+      "hi"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableCookieEncryption": true,
+      "onlyLoadAppFromAsar": true,
+      "enableEmbeddedAsarIntegrityValidation": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "resources/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "selectPerMachineByDefault": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Quantum Browser",
+      "uninstallDisplayName": "Quantum Browser ${version}",
+      "artifactName": "Quantum-Browser-Setup-${version}.${ext}",
+      "include": "resources/installer.nsh",
+      "runAfterFinish": true,
+      "differentialPackage": false
+    }
+  }
+}

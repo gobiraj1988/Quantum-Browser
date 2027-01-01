@@ -1,0 +1,15 @@
+@import url('base.css');
+body{min-height:100%;height:auto;background:radial-gradient(1000px 600px at 8% -10%,#7c5cff38,transparent 65%),radial-gradient(900px 600px at 105% 20%,#22d3ee1f,transparent 60%),linear-gradient(180deg,#120e2e,#0b0920 70%);background-attachment:fixed}
+main{max-width:1120px;margin:0 auto;padding:34px 32px 90px}
+h1{font-size:28px;font-weight:700;margin:0;letter-spacing:-.3px}
+h2{font-size:15px;margin:30px 4px 10px;color:#cfcaf7;font-weight:650}
+.head{display:flex;align-items:center;gap:14px;margin-bottom:22px;flex-wrap:wrap}
+.head .field{max-width:360px;margin-left:auto}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.item{display:flex;align-items:center;gap:14px;padding:11px 16px;min-height:58px;border-bottom:1px solid #ffffff0d}
+.item:last-child{border-bottom:0}.item:hover{background:#ffffff0a}
+.item .t{font-weight:550}.item .s{font-size:12.5px;color:var(--muted)}
+.item .acts{display:flex;gap:2px;opacity:0}.item:hover .acts,.item:focus-within .acts{opacity:1}
+.item button.open{flex:1;min-width:0;text-align:left;cursor:pointer}
+.empty{padding:70px 20px;text-align:center;color:var(--muted)}.empty b{display:block;color:var(--text);font-size:17px;margin:14px 0 6px}
+.empty svg{opacity:.5}

@@ -1,0 +1,6 @@
+@import url('base.css');
+html,body{background:transparent;overflow:hidden}
+#pill{display:inline-flex;margin:8px;height:40px;border-radius:20px;background:linear-gradient(135deg,#7c4dff,#1793c4);box-shadow:0 4px 8px #0006;color:#fff;font-weight:650;overflow:hidden;white-space:nowrap}
+#get{display:flex;align-items:center;gap:8px;padding:0 10px 0 16px}#no{width:34px;display:flex;align-items:center;justify-content:center;border-left:1px solid #ffffff33}#pill button:hover{background:#ffffff26}
+#note{display:inline-flex;align-items:center;gap:14px;margin:10px;max-width:620px;width:max-content;padding:11px 18px;border-radius:16px;background:#2a2452;border:1px solid #ffffff2b;box-shadow:0 4px 9px #0007}
+#do{color:#8fd8ff;font-weight:650;white-space:nowrap}#do[hidden]{display:none}#do:hover{text-decoration:underline}
