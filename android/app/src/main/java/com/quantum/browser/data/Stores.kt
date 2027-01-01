@@ -77,3 +77,90 @@ class Stats(context: Context) {
 
     fun reset() { blocked = 0; httpsUpgrades = 0; flush() }
 }
+
+/** Named video playlists. Each holds pages (YouTube or any site) that play on their own site, in order. */
+class Playlists(context: Context) {
+    private val file = File(context.filesDir, "playlists.json")
+    private val lists = LinkedHashMap<String, ArrayList<PageEntry>>()
+
+    init {
+        runCatching {
+            if (file.exists()) {
+                val root = JSONObject(file.readText())
+                root.keys().forEach { name ->
+                    val arr = root.getJSONArray(name)
+                    lists[name] = ArrayList((0 until arr.length()).map {
+                        val o = arr.getJSONObject(it); PageEntry(o.optString("t"), o.optString("u"), o.optLong("ts"))
+                    })
+                }
+            }
+        }
+    }
+
+    @Synchronized fun names(): List<String> = lists.keys.toList()
+
+    @Synchronized fun items(name: String): List<PageEntry> = lists[name]?.toList() ?: emptyList()
+
+    @Synchronized fun create(name: String) { lists.getOrPut(name) { ArrayList() }; save() }
+
+    /** Adds the page to the end of the list, creating it if needed. Returns false if it was already there. */
+    @Synchronized fun add(name: String, entry: PageEntry): Boolean {
+        val l = lists.getOrPut(name) { ArrayList() }
+        if (l.any { it.url == entry.url }) return false
+        l.add(entry); save(); return true
+    }
+
+    @Synchronized fun remove(name: String, url: String) { lists[name]?.removeAll { it.url == url }; save() }
+
+    @Synchronized fun delete(name: String) { lists.remove(name); save() }
+
+    private fun save() {
+        val root = JSONObject()
+        lists.forEach { (name, l) ->
+            val arr = JSONArray()
+            l.forEach { arr.put(JSONObject().put("t", it.title).put("u", it.url).put("ts", it.time)) }
+            root.put(name, arr)
+        }
+        runCatching { file.writeText(root.toString()) }
+    }
+}
+
+/**
+ * Search shortcuts typed in the address bar, like "!yt lofi music" or "yt lofi music".
+ * Returns the search address, or null when the input doesn't start with a shortcut.
+ */
+object SearchShortcuts {
+    val ALL = linkedMapOf(
+        "yt" to ("YouTube" to "https://m.youtube.com/results?search_query="),
+        "g" to ("Google" to "https://www.google.com/search?q="),
+        "w" to ("Wikipedia" to "https://en.m.wikipedia.org/w/index.php?search="),
+        "ta" to ("Tamil Wikipedia" to "https://ta.m.wikipedia.org/w/index.php?search="),
+        "img" to ("Images" to "https://www.google.com/search?tbm=isch&q="),
+        "news" to ("News" to "https://news.google.com/search?q="),
+        "map" to ("Maps" to "https://www.google.com/maps/search/"),
+        "gh" to ("GitHub" to "https://github.com/search?q="),
+        "r" to ("Reddit" to "https://www.reddit.com/search/?q="),
+        "x" to ("X" to "https://x.com/search?q="),
+        "a" to ("Amazon" to "https://www.amazon.com/s?k="),
+        "ddg" to ("DuckDuckGo" to "https://duckduckgo.com/?q="),
+        "brave" to ("Brave Search" to "https://search.brave.com/search?q="),
+        "tr" to ("Translate to Tamil" to "https://translate.google.com/?sl=auto&tl=ta&text="),
+    )
+
+    fun resolve(input: String): String? {
+        val s = input.trim()
+        val space = s.indexOf(' ')
+        if (space <= 0) return null
+        val head = s.substring(0, space).lowercase()
+        val bang = head.startsWith("!")
+        val key = head.removePrefix("!")
+        // Without "!", only "yt" counts, so ordinary searches that start with "a" or "w" stay searches.
+        if (!bang && key != "yt") return null
+        val target = ALL[key] ?: return null
+        val q = s.substring(space + 1).trim()
+        if (q.isEmpty()) return null
+        return target.second + java.net.URLEncoder.encode(q, "UTF-8")
+    }
+
+    fun help(): String = ALL.entries.joinToString("\n") { "!${it.key}  ${it.value.first}" }
+}

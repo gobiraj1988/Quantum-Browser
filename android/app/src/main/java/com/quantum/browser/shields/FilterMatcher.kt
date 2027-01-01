@@ -95,7 +95,7 @@ class FilterMatcher {
     fun shouldBlock(requestHost: String, pageHost: String?, mode: Mode): Boolean {
         if (mode == Mode.OFF) return false
         val host = requestHost.lowercase()
-        if (matches(allowed, host)) return false
+        if (matches(allowed, host) || matches(NEVER_BLOCK, host)) return false
 
         val thirdParty = pageHost == null || !isSameSite(host, pageHost.lowercase())
         // Standard mode (Brave's default) leaves first-party requests alone so sites keep working.
@@ -117,6 +117,16 @@ class FilterMatcher {
     }
 
     companion object {
+        /**
+         * Hosts that serve video and the player itself. Some hosts lists include single googlevideo
+         * servers; blocking one leaves the YouTube player waiting on a black screen (often right
+         * where an ad would play). Ads are skipped by script instead, so these always load.
+         */
+        private val NEVER_BLOCK = hashSetOf(
+            "googlevideo.com", "youtube.com", "youtubei.googleapis.com", "ytimg.com",
+            "ggpht.com", "youtube-nocookie.com",
+        )
+
         private val DOMAIN = Regex("^[a-z0-9_-]+(\\.[a-z0-9_-]+)+$", RegexOption.IGNORE_CASE)
 
         /** Common two-label public suffixes, enough to keep "x.co.uk" and "y.co.uk" apart. */

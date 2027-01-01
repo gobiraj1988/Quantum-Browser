@@ -49,3 +49,6 @@ local.properties
 *.jks
 *.keystore
 .kotlin/
+
+# Shared debug signing key for test APKs (not a secret; release keys stay out of git)
+!android/app/debug.keystore

@@ -24,6 +24,9 @@ object Shields {
         "easylist" to "https://easylist.to/easylist/easylist.txt",
         "easyprivacy" to "https://easylist.to/easylist/easyprivacy.txt",
         "stevenblack" to "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+        // Two more maintained lists, aimed at phone ads and in-app ad networks.
+        "adguard_dns" to "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt",
+        "adguard_mobile" to "https://filters.adtidy.org/extension/ublock/filters/11.txt",
         "peterlowe" to "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
     )
 

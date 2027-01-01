@@ -73,7 +73,12 @@ object PrivacyScripts {
         "ins.adsbygoogle,.adsbygoogle,[id^='google_ads_'],[id^='div-gpt-ad'],iframe[src*='doubleclick.net']," +
         "iframe[src*='googlesyndication'],.ad-banner,.ad-container,.ad-slot,.adbox,.ad-wrapper,.advertisement," +
         "[class*='sponsored-content'],.taboola,#taboola-below-article,[id^='taboola-'],.OUTBRAIN,[data-widget-id^='outbrain']," +
-        "amp-ad,amp-embed,.mgid,[id^='mgid_'],.revcontent,[aria-label='Advertisement'],.sticky-ad,.adsense" +
+        "amp-ad,amp-embed,.mgid,[id^='mgid_'],.revcontent,[aria-label='Advertisement'],.sticky-ad,.adsense," +
+        "[id^='ad-slot'],[id^='ad_slot'],[class^='ad-unit'],[class*=' ad-unit'],[data-ad-slot],[data-ad-unit],[data-adunit]," +
+        "[data-google-query-id],iframe[id^='google_ads_iframe'],iframe[src*='adservice.google'],iframe[src*='amazon-adsystem']," +
+        ".adthrive,.adthrive-ad,[class*='adthrive'],.ezoic-ad,[id^='ezoic-pub-ad'],.mediavine-ad,[id^='mv-ad'],.vm-placement," +
+        "[id^='rc-widget'],.zergnet-widget,.trc_related_container,.nativo,.teads-inread,[id^='teads'],.smart-ad,.ad-sticky," +
+        ".adhesion,.anchor-ad,#anchor-ad,.bottom-ad,.top-ad,.header-ad,.footer-ad,.sidebar-ad,.inline-ad,.in-article-ad" +
         "{display:none!important;visibility:hidden!important;height:0!important}"
 
     private const val COOKIE_BANNER_CSS =
@@ -115,13 +120,86 @@ object PrivacyScripts {
   document.documentElement.innerHTML = '<head><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title>' +
    '<style>body{max-width:720px;margin:0 auto;padding:20px 18px 80px;font:19px/1.7 Georgia,serif;background:#1b1b1f;color:#e7e7ea}' +
    'h1{font:700 28px/1.3 sans-serif}img{max-width:100%;height:auto;border-radius:8px}a{color:#ff7a50}pre{overflow:auto}' +
-   'blockquote{border-left:3px solid #fb542b;margin:0;padding-left:14px;color:#bbb}</style></head>' +
+   'blockquote{border-left:3px solid #7c5cff;margin:0;padding-left:14px;color:#bbb}</style></head>' +
    '<body><h1>' + title + '</h1>' + parts.join('') + '</body>';
   return 'ok';
 })();
 """
 
     /** Visible page text for the AI assistant, capped to keep requests small. */
+    /**
+     * YouTube: skips video ads instead of blocking them. Blocking the ad stream leaves the player
+     * waiting on a black screen, so the ad is muted, fast-forwarded to its end and the skip button
+     * pressed. Also hides feed/overlay ads and nudges a player that stalls with no picture.
+     * Runs on a timer because YouTube is a single-page app (Shorts never reload the page).
+     */
+    const val YOUTUBE_ADS = """
+(function(){
+  if (window.__qbYt) return; window.__qbYt = 1;
+  var SKIP = '.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button,.ytm-skip-ad-button,button[class*="skip-ad"],.ytp-ad-overlay-close-button';
+  var HIDE = 'ytm-promoted-sparkles-web-renderer,ytm-companion-ad-renderer,ad-slot-renderer,ytm-promoted-video-renderer,' +
+    'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,#player-ads,' +
+    '.ytp-ad-overlay-container,.ytp-ad-message-container,ytm-paid-content-overlay-renderer';
+  function addCss(){
+    if (document.getElementById('__qb_yt')) return;
+    var st = document.createElement('style'); st.id = '__qb_yt';
+    st.textContent = HIDE + '{display:none!important}';
+    (document.head || document.documentElement).appendChild(st);
+  }
+  var weMuted = false, stuckSince = 0;
+  function tick(){
+    if (document.hidden) return;
+    try {
+      addCss();
+      var v = document.querySelector('video');
+      if (document.querySelector('.ad-showing,.ad-interrupting')) {
+        document.querySelectorAll(SKIP).forEach(function(b){ try { b.click(); } catch(e){} });
+        if (v) {
+          if (!v.muted) { v.muted = true; weMuted = true; }
+          try { v.playbackRate = 16; } catch(e){}
+          if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) v.currentTime = v.duration - 0.1;
+        }
+        stuckSince = 0;
+        return;
+      }
+      if (!v) return;
+      if (v.playbackRate > 2) v.playbackRate = 1;
+      if (weMuted) { v.muted = false; weMuted = false; }
+      if (!v.paused && !v.ended && v.readyState < 3) {
+        if (!stuckSince) stuckSince = Date.now();
+        else if (Date.now() - stuckSince > 6000) {
+          stuckSince = 0;
+          v.currentTime = v.currentTime;
+          var p = v.play && v.play(); if (p && p.catch) p.catch(function(){});
+        }
+      } else stuckSince = 0;
+    } catch(e){}
+  }
+  setInterval(tick, 300);
+})();
+"""
+
+    /** Direct video file links on the page (not stream blobs), for the video downloader. Returns a JSON string. */
+    const val VIDEO_SOURCES = """(function(){
+  var out = [], seen = {};
+  function add(u){ if (!u) return; try { u = new URL(u, location.href).href; } catch (e) { return; }
+    if (u.indexOf('http') !== 0 || seen[u]) return; seen[u] = 1; out.push(u); }
+  var vs = document.querySelectorAll('video');
+  for (var i = 0; i < vs.length; i++) { add(vs[i].currentSrc || vs[i].src);
+    var ss = vs[i].querySelectorAll('source'); for (var j = 0; j < ss.length; j++) add(ss[j].src); }
+  var m = document.querySelectorAll('meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"]');
+  for (var k = 0; k < m.length; k++) add(m[k].content);
+  var a = document.querySelectorAll('a[href]');
+  for (var n = 0; n < a.length; n++) if (/\.(mp4|webm|mov|m4v|3gp|mkv)(\?|#|${'$'})/i.test(a[n].href)) add(a[n].href);
+  return JSON.stringify(out.slice(0, 20));
+})();"""
+
+    /** Size of the playing video as "width x height", used to turn the phone for full screen. */
+    const val VIDEO_SIZE = "(function(){ var v = document.fullscreenElement && document.fullscreenElement.tagName === 'VIDEO' ? document.fullscreenElement : (document.fullscreenElement ? document.fullscreenElement.querySelector('video') : null); if (!v) v = document.querySelector('video'); return v ? v.videoWidth + 'x' + v.videoHeight : ''; })();"
+
+    /** "1" when the page's video has played to the end, for playlists. */
+    const val VIDEO_ENDED = "(function(){ var v = document.querySelector('video'); return v && v.ended && v.duration > 0 ? '1' : '0'; })();"
+
     const val PAGE_TEXT = "(function(){ return (document.title + '\\n\\n' + (document.body ? document.body.innerText : '')).substring(0, 15000); })();"
 
     fun jsString(s: String): String {
