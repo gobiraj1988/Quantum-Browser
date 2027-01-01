@@ -32,9 +32,29 @@ async function main() {
       return `"${t.title}", ${t.blocked} blocked`
     })
   }
+  await step('a YouTube video plays', async () => {
+    await a.call('go', 'https://www.youtube.com/watch?v=aqz-KE-bpKQ')
+    const pg = await a.find('https://www.youtube.com/watch', 40000)
+    const at = await until(() => pg.evaluate(() => { const v = document.querySelector('video'); return v && v.currentTime > 3 && !document.querySelector('.ad-showing') && v.currentTime }), 'the video to run', 45000)
+      .catch(async (e) => { await require('./shot').screen(path.join(shots, 'online-video.png')).catch(() => {}); throw e })
+    await require('./shot').screen(path.join(shots, 'online-video.png')).catch(() => {})
+    await a.call('action', 'download-video'); await wait(800)
+    const note = await (await a.find('quantum://ui/note')).locator('#text').textContent()
+    if (!/terms/.test(note) || (await a.call('downloads-live')).items.length) throw new Error('YouTube download was not refused: ' + note)
+    return `at ${at.toFixed(1)} s, and no download is offered`
+  })
+  if (process.platform === 'win32') await step('the microphone button opens Windows voice typing', async () => {
+    await a.call('go', 'quantum://home'); await wait(1500)
+    await (await a.find('quantum://home/')).locator('#mic').click(); await wait(3500)
+    await require('./shot').screen(path.join(shots, 'online-voice.png')).catch(() => {})
+    const note = await (await a.find('quantum://ui/note')).locator('#text').textContent()
+    if (/Windows key/.test(note)) throw new Error('the keys could not be sent')
+    return 'keys sent, see the picture'
+  })
   await step('real file over HTTPS', async () => {
     const base = 'https://nodejs.org/dist/v22.11.0/', file = 'node-v22.11.0-win-x64.zip'
     const want = (await (await fetch(base + 'SHASUMS256.txt')).text()).split('\n').find((l) => l.endsWith(file)).split(' ')[0]
+    await a.call('set', 'speedLimitKB', 8192)
     await a.call('go', base + file)
     let peak = 0
     const t0 = Date.now()

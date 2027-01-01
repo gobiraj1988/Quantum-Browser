@@ -18,6 +18,9 @@ async function testSite() {
     '/two': html('Second page', '<h1>Second page</h1><script>document.title = window.opener ? "Second page with opener" : "Second page"</script>'),
     '/article': html('Long article', '<nav>menu menu</nav><article><h1>About quantum</h1>' + '<p>This is a long paragraph about browsers and how they show pages to people. '.repeat(6) + '</p>'.repeat(1) + '<p>Another long paragraph with enough words to count as an article for the reader to keep. '.repeat(6) + '</p></article>'),
     '/video': html('My holiday', '<h1>Holiday</h1><video src="/media/holiday.mp4" controls autoplay muted width="400"></video>'),
+    // Stand-ins for short videos that have just ended.
+    '/clip1': html('Clip one', '<video></video><script>const v=document.querySelector("video");Object.defineProperty(v,"ended",{get:()=>true});Object.defineProperty(v,"duration",{get:()=>3})</script>'),
+    '/clip2': html('Clip two', '<video></video>'),
     '/ad.js': { body: Buffer.from('window.adRan = true'), type: 'text/javascript' },
     '/files/film.iso': { body: files.film, etag: '"film"', bps: 600 * 1024, disposition: 'attachment; filename="film.iso"' },
     '/files/report.pdf': { body: files.report, etag: '"r"', type: 'application/pdf', disposition: "attachment; filename*=UTF-8''" + encodeURIComponent('தமிழ் report.pdf') },

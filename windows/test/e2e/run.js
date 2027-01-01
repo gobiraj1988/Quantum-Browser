@@ -50,6 +50,7 @@ async function main() {
     const pg = await a.find(site.origin + '/')
     await until(async () => (await cur()).title === 'Test shop', 'the title')
     assert.equal(await pg.evaluate(() => window.adRan), false)
+    assert.doesNotMatch(await pg.evaluate(() => navigator.userAgent), /electron|quantum/i)
     assert.equal(await pg.evaluate(() => getComputedStyle(document.querySelector('.adsbygoogle')).display), 'none')
     await until(async () => (await cur()).blocked >= 1, 'the Shields count')
   })
@@ -96,6 +97,21 @@ async function main() {
     await shot('3-playlists')
   })
 
+  await step('a playlist goes on to the next video by itself', async () => {
+    const pl = await a.find('quantum://playlists/')
+    for (const c of ['/clip1', '/clip2']) {
+      const asked = pl.evaluate((u) => window.quantum.call('playlist-add', 'Clip', u), site.origin + c)
+      await a.layer.locator('.pick', { hasText: 'Tamil songs' }).click()
+      await asked
+    }
+    await pl.evaluate(() => window.quantum.call('playlist-play', 'Tamil songs', 1))
+    await until(async () => (await cur()).url === site.origin + '/clip1', 'the first clip')
+    await until(async () => (await cur()).url === site.origin + '/clip2', 'the next clip', 12000)
+    assert.equal((await a.state()).queue.index, 2)
+    await a.call('action', 'queue-stop')
+    await a.call('action', 'playlists')
+  })
+
   await step('suggestions under the address bar', async () => {
     await a.ui.locator('#url').click()
     await a.ui.locator('#url').pressSequentially('second')
@@ -119,6 +135,24 @@ async function main() {
     assert.equal((await a.call('history', 'article', 10)).length, 0)
     await a.call('tab', 'close', (await cur()).id)
     assert.equal((await a.state()).tabs.some((t) => t.private), false)
+  })
+
+  await step('a PIN locks private tabs when the window is minimised', async () => {
+    const set = await until(() => a.pages().find((p) => /^quantum:\/\/(?!ui)/.test(p.url())), 'a Quantum screen')
+    const asked = set.evaluate(() => window.quantum.call('set-pin'))
+    await a.layer.locator('input').fill('2468'); await press('Save'); await asked
+    await a.call('action', 'private-tab')
+    await until(async () => (await cur()).private, 'the private tab')
+    if (process.platform === 'win32') {
+      await require('./shot').minimise(a.child.pid)
+      await a.layer.getByText('Private tabs are locked').waitFor()
+      await a.layer.locator('input').fill('1111'); await press('Unlock')
+      await question('That PIN is not right')
+      await a.layer.locator('input').fill('2468'); await press('Unlock')
+      await until(async () => !(await a.state()).locked, 'the unlock')
+    }
+    await a.call('tab', 'close', (await cur()).id)
+    await set.evaluate(() => window.quantum.call('set', 'lockPrivateTabs', false))
   })
 
   await step('reader, night mode, find and zoom', async () => {
