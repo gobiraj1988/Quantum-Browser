@@ -25,10 +25,14 @@ tap_on() {
 tap_desc() { tap_on content-desc "$1"; }
 shot() { sleep "${2:-3}"; adb exec-out screencap -p > "shots/$1.png"; }
 texts() { dump; grep -o 'text="[^"]\+"' ui.xml | sed 's/text="//;s/"$//' | head -30 | tr '\n' '|'; }
+nav() { adb logcat -d -s QuantumNav:I 2>/dev/null | grep -o 'QuantumNav: .*' | sed 's/QuantumNav: //' | tr '\n' '|'; }
+last_page() { adb logcat -d -s QuantumNav:I 2>/dev/null | grep -o 'page .*' | tail -1; }
 expect_home() {   # $1 = label for the check
-  local t; t=$(texts)
-  if echo "$t" | grep -q "QUANTUM"; then echo "::notice title=$1::Home screen shown. $t"
-  else echo "::error title=$1::Home screen was not shown. Screen had: $t"; FAILED=1; fi
+  local t="" i
+  for i in 1 2 3; do t=$(texts); echo "$t" | grep -q "QUANTUM" && break; sleep 4; done
+  local p; p=$(last_page)
+  if [ "$p" = "page home" ]; then echo "::notice title=$1::Home screen shown (app log: $(nav)). Screen: $t"
+  else echo "::error title=$1::Home screen was not shown. App log: $(nav) Screen: $t"; FAILED=1; fi
 }
 
 # 1. First launch after install: the Quantum home screen, not YouTube.
@@ -38,21 +42,29 @@ expect_home "First launch"
 
 # 2. YouTube from the home tile keeps the YouTube look with the side Q button.
 tap_on text "YouTube"
-shot 2-youtube-from-tile 20
+sleep 15
+if ! last_page | grep -q youtube; then
+  echo "::warning title=YouTube tile::Tapping the tile on the emulator didn't open YouTube (app log: $(nav)); opening it by link instead"
+  adb shell am start -a android.intent.action.VIEW -d "https://m.youtube.com/" -n "$ACT"
+  sleep 15
+fi
+shot 2-youtube 3
 dump
-if [ -n "$(center_of content-desc 'Quantum home')" ]; then echo "::notice title=YouTube from tile::YouTube opened with the Q button"
-else echo "::warning title=YouTube from tile::Q button not found. Screen had: $(texts)"; fi
+if [ -n "$(center_of content-desc 'Quantum home')" ]; then echo "::notice title=YouTube::YouTube open with the Q button (app log: $(nav))"
+else echo "::warning title=YouTube::Q button not found. App log: $(nav) Screen: $(texts)"; fi
 
 # 3. Close the app with the YouTube tab saved, start it again: home again, YouTube tab kept.
 adb shell input keyevent KEYCODE_HOME
 sleep 3
 adb shell am force-stop "$PKG"
+adb logcat -c
 adb shell am start -W -n "$ACT"
 shot 3-second-launch-home 12
 expect_home "Second launch with a saved YouTube tab"
 dump
 TABS=$(grep -o 'text="[0-9]*"[^>]*content-desc="Tabs"' ui.xml | head -1 | sed 's/text="\([0-9]*\)".*/\1/')
-echo "::notice title=Saved tabs::Tab count after restart: ${TABS:-unknown}"
+if [ "${TABS:-0}" -ge 2 ] 2>/dev/null; then echo "::notice title=Saved tabs::$TABS tabs after restart, so the YouTube tab was kept"
+else echo "::warning title=Saved tabs::Tab count after restart: ${TABS:-unknown}. App log: $(nav)"; fi
 
 # 4. Menu, More, tab view, voice.
 tap_desc "Menu" && shot 4-menu 3

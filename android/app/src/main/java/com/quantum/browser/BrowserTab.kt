@@ -73,6 +73,9 @@ class BrowserTab(
         }
     }
 
+    /** Test builds log which site each page is on (host only), so the emulator check can follow along. */
+    private val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
     /** Small picture of the page for the tab view. Private tabs never keep one. */
     var thumb: Bitmap? = null; private set
 
@@ -272,6 +275,7 @@ class BrowserTab(
 
         override fun onPageStarted(view: WebView, u: String, icon: Bitmap?) {
             if (u.startsWith("data:")) return
+            if (debuggable) android.util.Log.i("QuantumNav", "page ${if (u == NEWTAB_URL) "home" else Uri.parse(u).host}")
             if (u == NEWTAB_URL) {   // e.g. navigating back to the new tab page
                 url = u; pageHost = null; favicon = null; blockedOnPage.set(0)
                 title = if (isPrivate) "Private tab" else "New tab"

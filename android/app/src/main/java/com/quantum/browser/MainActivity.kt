@@ -455,6 +455,8 @@ class MainActivity : Activity(), TabHost {
         // A fresh start lands on the Quantum home screen. Saved tabs wait in the tab view and load
         // only when opened. Anyone who wants YouTube first can turn that on in Settings.
         val youtube = if (prefs.startWithYouTube) tabs.lastOrNull { isYouTubeTab(it) } else null
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            android.util.Log.i("QuantumNav", "launch saved=${saved.size} youtubeFirst=${prefs.startWithYouTube}")
         when {
             youtube != null -> switchTo(youtube)
             prefs.startWithYouTube -> openInNewTab(YOUTUBE_URL, false)
