@@ -41,8 +41,11 @@ shot 1-first-launch-home 12
 expect_home "First launch"
 
 # 2. YouTube from the home tile keeps the YouTube look with the side Q button.
-tap_on text "YouTube"
+dump
+echo "::notice title=Tile lookup::$(grep -o '<node[^>]*YouTube[^>]*>' ui.xml | head -3 | sed 's/resource-id="[^"]*"//g' | tr '\n' '|' | cut -c1-900) screen=$(adb shell wm size | tr -d '\r')"
+tap_on text "▶"
 sleep 15
+if ! last_page | grep -q youtube; then tap_on text "YouTube"; sleep 15; fi
 if ! last_page | grep -q youtube; then
   echo "::warning title=YouTube tile::Tapping the tile on the emulator didn't open YouTube (app log: $(nav)); opening it by link instead"
   adb shell am start -a android.intent.action.VIEW -d "https://m.youtube.com/" -n "$ACT"
