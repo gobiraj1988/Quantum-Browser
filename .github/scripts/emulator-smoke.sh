@@ -20,7 +20,9 @@ tap_on() {
   local b; b=$(center_of "$1" "$2")
   if [ -z "$b" ]; then echo "::warning title=Smoke test::Could not find $1 '$2' on screen"; return 1; fi
   set -- $b
-  adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+  # Web page boxes can come back with top and bottom swapped, so sort each pair first.
+  local x1=$(( $1 < $3 ? $1 : $3 )) x2=$(( $1 < $3 ? $3 : $1 )) y1=$(( $2 < $4 ? $2 : $4 )) y2=$(( $2 < $4 ? $4 : $2 ))
+  adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
 }
 tap_desc() { tap_on content-desc "$1"; }
 shot() { sleep "${2:-3}"; adb exec-out screencap -p > "shots/$1.png"; }
@@ -43,9 +45,17 @@ expect_home "First launch"
 # 2. YouTube from the home tile keeps the YouTube look with the side Q button.
 dump
 echo "::notice title=Tile lookup::$(grep -o '<node[^>]*YouTube[^>]*>' ui.xml | head -3 | sed 's/resource-id="[^"]*"//g' | tr '\n' '|' | cut -c1-900) screen=$(adb shell wm size | tr -d '\r')"
-tap_on text "▶"
+TILE=$( { center_of content-desc "▶ YouTube"; center_of text "YouTube"; } | tr '\n' ' ')
+set -- $TILE
+if [ $# -ge 8 ]; then
+  ys=$(printf '%s\n' "$2" "$4" "$6" "$8" | sort -n); Y1=$(echo "$ys" | head -1); Y2=$(echo "$ys" | tail -1)
+  xs=$(printf '%s\n' "$1" "$3" "$5" "$7" | sort -n); X1=$(echo "$xs" | head -1); X2=$(echo "$xs" | tail -1)
+  echo "::notice title=Tile tap::Tapping the YouTube tile at $(( (X1 + X2) / 2 )),$(( (Y1 + Y2) / 2 ))"
+  adb shell input tap $(( (X1 + X2) / 2 )) $(( (Y1 + Y2) / 2 ))
+else
+  tap_on text "YouTube"
+fi
 sleep 15
-if ! last_page | grep -q youtube; then tap_on text "YouTube"; sleep 15; fi
 if ! last_page | grep -q youtube; then
   echo "::warning title=YouTube tile::Tapping the tile on the emulator didn't open YouTube (app log: $(nav)); opening it by link instead"
   adb shell am start -a android.intent.action.VIEW -d "https://m.youtube.com/" -n "$ACT"
